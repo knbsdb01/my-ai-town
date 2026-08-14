@@ -17,12 +17,15 @@
 - Phase 6 内容 authoring + 多用户认证 ❌ 全缺
 
 ## 测试
-- **422 个 pytest 全绿**（30.5s）。运行：`.venv\Scripts\python.exe -m pytest engine/tests`（在仓库根）
+- **465 个 pytest 全绿**（约 43s）。运行：`.venv\Scripts\python.exe -m pytest engine/tests`（在仓库根）
 - 测试目录：`engine/tests/`
 - **验收标准（R19 起）＝运行时证据，而非「测试全绿」**：每项新机制必须有运行时集成测试或实测记录——
   `test_runtime_batch0.py`（暂停停事件/加速/override/direct_agent/玩家措辞）、
   `test_conversation.py`（玩家 speak 后 3 tick 内必有带 conversation_id 的 NPC 回应、补丁 B 走近玩家实体）、
-  另附 live serve(mock) 冒烟实测（见 R19 轮次记录）。
+  `test_time_scale.py`（时间尺度等价/吃饭 1800 游戏秒/夜间强制入睡不烧 LLM）、
+  `test_ai_embodiment.py`（AI 化身落实体+heard+NPC 走近回应）、
+  `test_idle_world.py`（idle 停世界线程级）、`test_runtime_phase5.py`（trigger/metrics 线程级接线）、
+  `test_content_contract.py`（真实 map/town 契约）、另附 live serve(mock) 冒烟实测（见轮次记录）。
 
 ## 游玩报告（AI小镇游者，已 3 轮）
 - 已修：位置冻结→真实移动；无交互→言语空间广播；记忆无差异→按人设差异化；台词重复→反重复约束+最近发言注入。
@@ -99,4 +102,11 @@
   - **测试修复**：test_interaction_rules 的 ScriptedLLM 在 R16 并发 decide 下顺序取号会竞争错位（历史遗留 flake）→ 新增线程安全 PromptRoutedLLM（按 persona 首句「你是A。」路由），5 连跑稳定。
   - **验收**：422 pytest 全绿（30.5s）+ 前端 tsc/vite build 通过 + live serve(mock) 端到端实测（新 map schema/对话闭环/agent 详情/中文检索）。
   - **仍未做（下一轮候选）**：第 2 批——时间尺度统一（HOUR_TICKS 等从 tick_duration 推导）、夜间作息强化（23-5 强制，现 22-6 已有）、位置持久化（重启不瞬移）；第 3 批——Phase 5 最小接线（TriggerScheduler+metrics 端点+注入台按钮）、AI 化身真实化（kind=ai 落实体+heard）、idle 停世界（SSE last_viewed 300s 跳过 phase3）、/summary 分页、前端杂项 F-6~F-12、碰撞。
+- R20（多代理循环：开发 agent → 评审 agent → 游玩 agent，直到四方确认）：
+  - **循环纪律**：每功能组严格「开发→评审→PASS 才进下一组」；评审从规格符合性/正确性边界/运行时接线/残留/测试充分性/回归/代码质量 7 角度把关；后台开发 agent 两任系统性停滞（零产出）→ 改「单文件级微任务+前台派发」，组内全部微任务完成后整组评审（不因拆分放水）。
+  - **六功能组全部评审 PASS（422→465 测试）**：①时间尺度统一（衰减/吃饭时长按 tick_duration 推导、CLI 三命令 --tick-duration 默认 300、run3 --plan-every-seconds）+ 夜间作息（23:00-04:59 强制入睡、06:00 醒、night_sleep 标记区分夜间/白天应急睡眠）②位置/睡眠持久化（MemoryStore position+night_sleep、restore_positions 越界钳制、serve 退出写回 town.json、真实 map/town 契约测试 6 不变式）③Phase5 最小接线（runtime 实例化 TriggerScheduler、GET /metrics、注入台指标按钮）+ /summary ?agent=&limit= + 反思证据指针 0-based 明确+解析归一化 ④AI 化身真实化（kind=ai 复用 embodied 投递：落实体+heard+对话义务闭环，前端 ai 渲染与选中无 404，F-5 顺带）⑤idle 停世界（300s 无 SSE 观众跳过 phase3 省 LLM；SSE 心跳保活）⑥前端 F-6~F-12 + 低配碰撞（目标格占用检查+blocked 事件；seq 重连边界复位；面板周期刷新用 limit 分页）。
+  - **评审拦截的真实缺陷（循环价值证明）**：夜间节律下白天应急睡眠逐 tick 振荡烧 LLM、越界存档 agent/实体状态脱节、点击 AI 化身 404、SSE 心跳被事件流饿死致活跃观众被停世界、F-7 阈值误杀重连重放+短会话盲区、/summary 全量轮询放大——全部修复后复评通过。
+  - **游玩 agent（AI小镇游者）全功能体验**：live serve(mock) 实测 A-L 12 项全 PASS（生活节律/对话状态机 2 tick 回应/AI 化身回应/暂停 2s 零事件/加速/direct_agent 精确 1.5 步/夜间 23 点全员入睡且 sleeping 时 llm.request=0/Phase5 trigger 在 tick%100==0 真实触发//summary 分页/重启位置逐位一致/静态托管/边界 400/404），总判定 YES（优美/可玩/完整/流程连贯/无幽灵功能/功能完备严谨六维全部满足）；4 条建议（mock 轮换动作池、act 加 activity 语义标签、set_speed 说明、HTTP 噪音治理）全部落地并终审 PASS。
+  - **四方确认**：主 agent（465 全绿+build/lint+无污染）✓ 开发 agent（各组交付齐备）✓ 评审 agent（终局 verdict=PASS）✓ 游玩 agent（YES、无 BLOCKER/MAJOR）✓ ——任务完成。
+  - **遗留（非阻塞）**：低配碰撞无绕行（中配 BFS 列后续）；CONTEXT.md/docs/adr/docs/society-evolution.md 三个未跟踪文档（社会模拟演进设计，出现在停滞开发 agent 运行窗口，归属待用户确认，未提交）；headless 游玩无像素级目测。
 
