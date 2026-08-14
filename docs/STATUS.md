@@ -45,6 +45,8 @@
   - **不采纳（误报）**：em-dash 乱码——主 agent 字节级核实 serve.jsonl 0 乱码行、468 行正常 em-dash；游玩 agent 看到的是 PowerShell GBK 控制台显示乱码，日志本身 UTF-8 干净。
   - R12 开发批次：wave1=并发化 ✅（提交 e0a2aff，真实 LLM 实测每 tick 12.1s→2.6s）；wave2=Bob 锁死+direct_agent 持久化+记忆降权+天气感知 ✅（提交 9ed7afb）；wave3=时间刻度+plan 世界 schema 注入+当日计划接入决策 ✅（提交 87c0d7a）；测试=主 agent 兜底 17 用例 ✅（246 全绿）。R12 复测（主 agent 日志实测）：plan 防幻觉生效（Pete 计划全用真实设施、0 幻觉词）、时间刻度生效（8 tick=40 游戏分钟）；但 Bob 死循环未根治——tick 7 起 move_away 为 LLM 自发（人设+prompt 引导），被 Lucky 追进墙角 (0,19) 零位移空转，Lucky 无放弃机制。复测游玩 agent 超时未入场，报告作废，以主 agent 日志实测为准。
 - R13（主 agent 直接实现，开发 agent 停滞 4 轮后接管）：追逐疲劳（连续 6 tick 追同目标→强制 idle + decide 事件 chase_fatigue/target 标记；3-5 tick prompt 提示；对方开口清零）+ 卡死检测（move_away 零位移 2 次→强制 idle + stuck_forced_idle 标记 + prompt 提示）+ 边界感知（感知注入小镇尺寸与边缘提示）。252 测试全绿（提交于 R13）。真实 LLM 实测：Bob 撞西墙零位移后 tick 11/14/17 强制 idle——永久 move_away 死循环已打破（此前 100% move_away）；Lucky tick 4 起停止追 Bob（转说话）。
+- R14（主 agent 直接实现）：近距离就近发言保留（远处喊话仍 move_away，堵住"走向人群"回归漏洞）+ 话题锁死词法相似度硬提示 + 回避人设嘟囔引导 + 记忆连续重复去重。实测：Bob 从 0 发言 → 24 句人设嘟囔（"Cheese festival? I'd rather count aphids"）；Lucky 奶酪占比 76%→35%；天气注入后居民集体聊雨（Stella"雨如金币"/Bob"雨对树苗好"）——天气感知链路闭环。
+- R15（主 agent 直接实现）：记忆容量修剪（>80 丢最低重要性 observation，防反思 prompt 线性膨胀）+ 发言带 target（conversation 轻量方案）+ 反思冷却（间隔 ≥6 tick）。257 测试全绿。运维修复：旧 R14 世界进程（pwsh-29）未杀导致 R15 重启端口冲突，已清理并重启纯 R15 世界（tick 从 0 起、facts 空）。终局评估进行中。
 - R1 开发：邻近门控（SPEAK_DISTANCE/AVOID_RADIUS、move_away、apply_interaction_rules）。测试 agent 补 9 边界用例 → 73 测试全绿。
 - R1 游玩（第4轮 AI小镇游者）：邻近门控大体生效但两处 bug——
   1) HIGH：avoid 目标失效（规则只覆盖 idle，Bob 选 move toward 人群）。
