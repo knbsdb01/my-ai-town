@@ -298,6 +298,63 @@ def test_events_endpoint_streams_sse(tmp_path):
         _stop(server, runtime, writer)
 
 
+def test_stream_events_heartbeats_viewer_while_events_flow():
+    """回归：新事件持续流动（无安静分支）时，note_viewer 仍每轮刷新观众心跳。
+
+    修复前 note_viewer 只在 `if not new` 的安静秒分支调用，世界运行时每秒都有
+    WORLD_TICK 等事件 → 该分支长期不执行 → 活跃观众 last_viewed 永不刷新，
+    300 秒后被误判 idle 停服。此测试用桩 handler 直跑 _stream_events 防回归。
+    """
+    from engine.server.http import TownHTTPHandler
+
+    counts = {"note_viewer": 0, "write_sse": 0}
+
+    class _StubRuntime:
+        def recent_events(self):
+            return []
+
+        def wait_for_events(self, after_seq, timeout):
+            # 每次调用都返回一条新事件 → 安静分支长期不执行
+            return [{"seq": 1, "type": "world.tick", "payload": {}}]
+
+        def note_viewer(self):
+            counts["note_viewer"] += 1
+
+    class _StubServer:
+        runtime = _StubRuntime()
+
+    handler = TownHTTPHandler.__new__(TownHTTPHandler)
+    handler.server = _StubServer()
+
+    def _write_sse(text):
+        counts["write_sse"] += 1
+        if counts["write_sse"] >= 5:
+            raise SystemExit()  # 在 daemon 线程里终止循环
+
+    # 实例属性直接注入为普通函数：属性查找优先于类方法，且不自绑 self，
+    # 故桩函数签名不含 self（send_response(status)、send_header(name, value)）。
+    handler.send_response = lambda status: None
+    handler.send_header = lambda name, value: None
+    handler.end_headers = lambda: None
+    handler._send_cors_headers = lambda: None
+    handler._write_sse = _write_sse
+
+    def _run():
+        try:
+            handler._stream_events()
+        except SystemExit:
+            pass  # 捕获桩注入的 SystemExit，让线程干净退出（避免 threading 异常钩子告警）
+
+    thread = threading.Thread(target=_run, daemon=True)
+    thread.start()
+    thread.join(timeout=5)
+    assert not thread.is_alive(), "_stream_events 循环未在预期轮数后退出"
+
+    # 事件持续流动时心跳仍每轮刷新；循环确实跑了多轮
+    assert counts["note_viewer"] >= 2
+    assert counts["write_sse"] >= 5
+
+
 def test_runtime_stop_joins_tick_thread(tmp_path):
     runtime, server, thread, port, writer = _start(tmp_path, tick_interval=0.02)
     try:

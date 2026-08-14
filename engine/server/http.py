@@ -146,6 +146,9 @@ class TownHTTPHandler(BaseHTTPRequestHandler):
         self.send_header("Connection", "keep-alive")
         self.end_headers()
 
+        # 有 SSE 连接即视为有观众：进入即刷新（回放前），唤醒可能已 idle 的世界。
+        self.runtime.note_viewer()
+
         # 先回放缓冲中的全部事件
         last_seq = -1
         for ev in self.runtime.recent_events():
@@ -153,6 +156,10 @@ class TownHTTPHandler(BaseHTTPRequestHandler):
             self._write_sse("data: " + json.dumps(ev, ensure_ascii=False, default=str))
         # 再持续输出新事件（心跳注释用于探测客户端断连）
         while True:
+            # 连接存在即有观众：每次迭代都刷新心跳，与新事件是否流动无关。
+            # 否则世界运行时每秒都有 WORLD_TICK 事件，安静分支长期不执行，
+            # 活跃观众的 last_viewed 永不刷新而被误判 idle 停服。
+            self.runtime.note_viewer()
             new = self.runtime.wait_for_events(last_seq, timeout=1.0)
             for ev in new:
                 last_seq = ev.get("seq", last_seq)

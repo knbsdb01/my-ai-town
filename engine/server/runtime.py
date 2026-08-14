@@ -4,6 +4,7 @@ from __future__ import annotations
 import collections
 import re
 import threading
+import time
 from typing import Any
 
 from engine.agents.conversation import ConversationRegistry
@@ -52,6 +53,7 @@ class TownRuntime:
         content_path: str | None = None,
         memory_store: Any | None = None,
         night_rhythm: bool = False,
+        idle_timeout_seconds: float = 300.0,
     ) -> None:
         self.agents = list(agents)
         self.world = world
@@ -65,6 +67,8 @@ class TownRuntime:
         self.memory_store = memory_store
         # 夜间节律（23-5 强制入睡、6 醒）：serve 开启（cmd_serve 传 True）；测试默认关闭，否则 0 点开局的测试首 tick 全员入睡、LLM 不被调用
         self.night_rhythm = night_rhythm
+        # 无 SSE 观众超过该秒数即「停世界」：只推时钟、跳过 phase3，省 DeepSeek 费用。
+        self.idle_timeout_seconds = idle_timeout_seconds
         # 地图布景内容（纯展示层）：缺省回退空地图（世界尺寸取运行时世界）
         self.map_content = (
             map_content if map_content is not None
@@ -94,6 +98,9 @@ class TownRuntime:
         self._thread: threading.Thread | None = None
         self.bus.subscribe(self._on_event)
 
+        # SSE 观众最后在线时刻；超时跳过 phase3 省 LLM。
+        self.last_viewed = time.monotonic()
+
         # 玩家角色（外部输入）登记表：source_id -> {name, x, y}
         self.players: dict[str, dict[str, Any]] = {}
 
@@ -115,6 +122,10 @@ class TownRuntime:
         with self._event_cond:
             self._events.append(event.to_dict())
             self._event_cond.notify_all()
+
+    def note_viewer(self) -> None:
+        """SSE 心跳/回放即视为有观众：刷新最后在线时刻，重置停世界计时器。"""
+        self.last_viewed = time.monotonic()
 
     @property
     def running(self) -> bool:
@@ -151,6 +162,11 @@ class TownRuntime:
                     ts_game=self.clock.ts_game,
                     payload={},
                 ))
+                # idle 停世界：无观众时只推时钟不烧 LLM（跳过 phase3 与记忆落盘，直接到本拍 wait）。
+                idle_skipped = time.monotonic() - self.last_viewed > self.idle_timeout_seconds
+                if idle_skipped:
+                    self._stop_event.wait(self._wait_seconds())
+                    continue
                 run_phase3_tick(self.agents, self.world, self.bus, self._active_llm(), self.clock, k=3,
                                 world_facts=self.town.facts,
                                 world_context=self.world_context or "",
