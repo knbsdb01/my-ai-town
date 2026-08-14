@@ -1,0 +1,187 @@
+const DEFAULT_BASE_URL = 'http://localhost:8080'
+
+export interface ClockState {
+  tick: number
+  game_seconds: number
+  ts_game: string
+}
+
+export interface AgentState {
+  id: string
+  name: string
+  x: number
+  y: number
+  plan: string
+  identity: string
+  memory_count: number
+}
+
+export interface PlayerState {
+  name: string
+  x: number
+  y: number
+}
+
+export interface TownState {
+  clock: ClockState
+  facts: Record<string, unknown>
+  agents: Record<string, AgentState>
+  players: Record<string, PlayerState>
+  event_buffer_len: number
+}
+
+export interface ActionEvent {
+  tick: number
+  agent: string | null
+  action: string | null
+}
+
+export interface DecisionEvent {
+  tick: number
+  agent: string | null
+  decision: string | null
+  memories_used?: unknown
+}
+
+export interface SpeakEvent {
+  tick: number
+  agent: string | null
+  text: string | null
+}
+
+export interface LLMResponseEvent {
+  tick: number
+  agent: string | null
+  content: string | null
+  total_tokens?: number | null
+}
+
+export interface Summary {
+  total_events: number
+  agents: string[]
+  type_counts: Record<string, number>
+  actions: ActionEvent[]
+  decisions: DecisionEvent[]
+  speaks: SpeakEvent[]
+  llm_responses: LLMResponseEvent[]
+  reports: unknown[]
+}
+
+const envBase = import.meta.env.VITE_API_BASE
+const baseUrl = (
+  typeof envBase === 'string' && envBase.trim() ? envBase.trim() : DEFAULT_BASE_URL
+).replace(/\/+$/, '')
+
+async function getJson<T>(path: string): Promise<T> {
+  const res = await fetch(baseUrl + path)
+  if (!res.ok) {
+    throw new Error('GET ' + path + ' failed: ' + res.status + ' ' + res.statusText)
+  }
+  return (await res.json()) as T
+}
+
+async function postJson<T>(path: string, payload: unknown): Promise<T> {
+  const res = await fetch(baseUrl + path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  let data: T = {} as T
+  try {
+    data = (await res.json()) as T
+  } catch {
+    data = {} as T
+  }
+  if (!res.ok) {
+    const msg = (data as { error?: string }).error
+    throw new Error(msg || 'POST ' + path + ' failed: ' + res.status + ' ' + res.statusText)
+  }
+  return data
+}
+
+export function fetchState(): Promise<TownState> {
+  return getJson<TownState>('/state')
+}
+
+export function fetchSummary(): Promise<Summary> {
+  return getJson<Summary>('/summary')
+}
+
+export interface StreamEvent {
+  type: string
+  seq?: number
+  tick?: number
+  agent_id?: string | null
+  payload?: Record<string, unknown>
+  [key: string]: unknown
+}
+
+export function streamEvents(
+  onEvent: (event: StreamEvent) => void,
+  onError?: (event: Event) => void,
+): () => void {
+  const source = new EventSource(baseUrl + '/events')
+  source.onmessage = (msg) => {
+    if (typeof msg.data !== 'string') return
+    try {
+      onEvent(JSON.parse(msg.data) as StreamEvent)
+    } catch {
+      // 无法解析的数据行忽略（服务端心跳是注释，不会进入 onmessage）
+    }
+  }
+  source.onerror = onError ? (ev) => onError(ev) : null
+  return () => source.close()
+}
+
+export interface MemoryEntry {
+  id: string
+  description: string
+  type: string
+  importance: number
+  created_tick: number
+  last_access_tick: number
+  metadata: Record<string, unknown>
+}
+
+export interface AgentDetail {
+  id: string
+  name: string
+  identity: string
+  plan: string
+  x: number
+  y: number
+  directive: string | null
+  recent_speech: string[]
+  memories: MemoryEntry[]
+}
+
+export function fetchAgent(id: string): Promise<AgentDetail> {
+  return getJson<AgentDetail>('/agent/' + encodeURIComponent(id))
+}
+
+export interface CommandResponse {
+  ok?: boolean
+  error?: string
+  [key: string]: unknown
+}
+
+export function sendCommand(
+  name: string,
+  args: Record<string, unknown>,
+  idempotency_key?: string,
+): Promise<CommandResponse> {
+  return postJson<CommandResponse>('/command', { name, args, idempotency_key })
+}
+
+export interface InputPayload {
+  kind: 'ai' | 'player'
+  source_id: string
+  action: 'speak' | 'move'
+  text?: string
+  x?: number
+  y?: number
+}
+
+export function sendInput(payload: InputPayload): Promise<CommandResponse> {
+  return postJson<CommandResponse>('/input', payload)
+}
