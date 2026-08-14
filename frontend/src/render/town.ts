@@ -20,6 +20,7 @@ import {
 import { BODY_COLORS, PLAYER_BODY, hashId } from './colors'
 import { drawMap } from './map'
 import type { StaticItem } from './map'
+import { SmokeFX } from './smoke'
 import { WeatherFX, weatherFromFacts } from './weather'
 import type { WeatherKind } from './weather'
 
@@ -98,6 +99,7 @@ export class TownRenderer {
 
   private weather = new WeatherFX()
   private lastWeather: WeatherKind = 'clear'
+  private smoke = new SmokeFX()
 
   private entities = new Map<string, Entity>()
   private bubbles = new Map<string, BubbleItem[]>()
@@ -168,6 +170,7 @@ export class TownRenderer {
     this.overlay.addChild(this.ring)
 
     this.fxLayer.addChild(this.weather.container)
+    this.fxLayer.addChild(this.smoke.container)
 
     app.stage.addChild(
       this.ground, this.worldLayer, this.ambientLayer,
@@ -233,6 +236,7 @@ export class TownRenderer {
     }
 
     this.weather.setSize(this.worldW, this.worldH)
+    this.smoke.setChimneys(drawn.chimneys)
     this.worldLayer.hitArea = new Rectangle(0, 0, this.worldW, this.worldH)
     this.layout()
   }
@@ -624,6 +628,7 @@ export class TownRenderer {
     for (const wg of this.windowGlows) wg.alpha = glowAlpha * 0.75
 
     this.weather.update(dt)
+    this.smoke.update(dt, now)
   }
 
   /** 调试：按名取层容器（无头测试逐层开关用）。 */

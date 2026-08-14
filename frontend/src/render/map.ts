@@ -23,6 +23,7 @@ export interface StaticMap {
   items: StaticItem[]
   lamps: LampRef[]
   windows: Array<{ x: number; y: number; w: number; h: number }>
+  chimneys: Array<{ x: number; y: number }>
 }
 
 function buildingWindows(b: MapBuilding): Array<{ x: number; y: number; w: number; h: number }> {
@@ -39,7 +40,12 @@ function buildingWindows(b: MapBuilding): Array<{ x: number; y: number; w: numbe
   return out
 }
 
-function drawBuilding(b: MapBuilding): { back: Container; front: Container; z: number } {
+function drawBuilding(b: MapBuilding): {
+  back: Container
+  front: Container
+  z: number
+  chimney: { x: number; y: number } | null
+} {
   const [x, y, w, h] = b.rect
   const wallHex = hexNum(b.wall)
   const roofHex = hexNum(b.roof)
@@ -50,11 +56,15 @@ function drawBuilding(b: MapBuilding): { back: Container; front: Container; z: n
   g.rect(x, y, w, h).fill({ color: wallHex })
   // 墙顶内阴影
   g.rect(x, y, w, h * 0.12).fill({ color: shade(wallHex, -0.06), alpha: 0.6 })
-  // 烟囱（id 哈希决定）
+  // 烟囱（id 哈希决定；位置暴露给烟粒子层）
   let hash = 0
   for (let i = 0; i < b.id.length; i += 1) hash = (hash * 31 + b.id.charCodeAt(i)) >>> 0
+  let chimney: { x: number; y: number } | null = null
   if (hash % 3 === 0) {
-    g.rect(x + w * 0.72, y - h * 0.14, w * 0.1, h * 0.34).fill({ color: shade(roofHex, -0.25) })
+    const cx = x + w * 0.77
+    const cy = y - h * 0.14
+    g.rect(cx - w * 0.05, cy, w * 0.1, h * 0.34).fill({ color: shade(roofHex, -0.25) })
+    chimney = { x: cx, y: cy }
   }
   // 人字屋顶（带挑檐 + 左侧暗面）
   g.poly([x - 0.18, y + h * 0.48, x + w + 0.18, y + h * 0.48, x + w / 2, y - 0.22], true)
@@ -100,7 +110,7 @@ function drawBuilding(b: MapBuilding): { back: Container; front: Container; z: n
   fg.circle(dx + doorW - 0.1, dy + doorH / 2, 0.035).fill({ color: 0xf2d06b })
   front.addChild(fg)
 
-  return { back, front, z: y + h }
+  return { back, front, z: y + h, chimney }
 }
 
 function drawTree(x: number, y: number): Container {
@@ -234,12 +244,14 @@ export function drawMap(map: MapContent, worldW: number, worldH: number): Static
   const items: StaticItem[] = []
   const lamps: LampRef[] = []
   const windows: Array<{ x: number; y: number; w: number; h: number }> = []
+  const chimneys: Array<{ x: number; y: number }> = []
 
   for (const b of map.buildings) {
-    const { back, front, z } = drawBuilding(b)
+    const { back, front, z, chimney } = drawBuilding(b)
     items.push({ node: back, z })
     items.push({ node: front, z: z + 0.01 })
     windows.push(...buildingWindows(b))
+    if (chimney) chimneys.push(chimney)
   }
 
   for (const d of map.decor) {
@@ -258,5 +270,5 @@ export function drawMap(map: MapContent, worldW: number, worldH: number): Static
   }
 
   items.sort((a, b) => a.z - b.z)
-  return { ground, items, lamps, windows }
+  return { ground, items, lamps, windows, chimneys }
 }
