@@ -269,15 +269,27 @@ def cmd_run3(args: argparse.Namespace) -> int:
 
 
 def resolve_serve_llm(mock: bool) -> tuple[Any, str]:
-    """选择 serve 用的 LLM：--mock 返回 Mock；否则返回真实 DeepSeek。
+    """选择 serve 用的 LLM：--mock 返回轮换 Mock；否则返回真实 DeepSeek。
 
     真实模式下（load_dotenv 后）无 DEEPSEEK_API_KEY 则抛 RuntimeError，调用方负责退出。
     """
-    from engine.llm.client import MockLLMClient, OpenAICompatibleClient
+    from engine.llm.client import OpenAICompatibleClient, RotatingMockLLMClient
     from engine.llm.config import LLMConfig
 
     if mock:
-        return MockLLMClient(reply="walk around the town"), "mock"
+        # serve --mock 用轮换结构化动作：让演示世界里的 agent 真的会动/去地点/说话，
+        # 而不是固定 "walk around the town" 被兜底成重复 speak 再被反重复拦成 idle。
+        # target 用真实 agent id / 地点 id（demo.PERSONAS + data/map.json）；
+        # speak 台词保持短且互不相同，以绕过反重复拦截。
+        replies = [
+            '{"action":"idle"}',
+            '{"action":"go_place","target":"plaza"}',
+            '{"action":"move","target":"bob"}',
+            '{"action":"idle"}',
+            '{"action":"go_place","target":"cafe"}',
+            '{"action":"speak","target":"lucky","text":"今天天气不错"}',
+        ]
+        return RotatingMockLLMClient(replies=replies), "mock"
     cfg = LLMConfig.from_env()
     if not cfg.api_key:
         raise RuntimeError(

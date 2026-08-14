@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -134,5 +135,38 @@ class MockLLMClient:
             prompt_tokens=sum(len(m.get("content", "")) for m in messages),
             completion_tokens=len(self.reply),
             total_tokens=sum(len(m.get("content", "")) for m in messages) + len(self.reply),
+            latency_ms=0.0,
+        )
+
+
+class RotatingMockLLMClient:
+    """轮换 Mock 客户端（serve --mock 演示用）：按调用顺序轮换返回预置回复。
+
+    与 MockLLMClient 的区别：每次 chat() 返回 replies[i % len(replies)] 中的下一条，
+    让 mock 模式下 agent 轮流产出多样化的结构化动作（idle/移动/去地点/说话），
+    避免单一固定回复（如 "walk around the town"）被 parse_action 兜底成 speak 台词、
+    再被反重复拦截成 idle，导致 mock 下 agent 几乎不动、演示观感差。
+    chat() 用 threading.Lock + 计数器保证线程安全（serve 的 tick 决策是 agent 间并发的）。
+    """
+
+    def __init__(self, replies: list[str]):
+        if not replies:
+            raise ValueError("replies must be a non-empty list")
+        self.replies = list(replies)
+        self._lock = threading.Lock()
+        self._index = 0
+        self.calls: list[list[dict[str, str]]] = []
+
+    def chat(self, messages: list[dict[str, str]], **params: Any) -> LLMResponse:
+        with self._lock:
+            reply = self.replies[self._index % len(self.replies)]
+            self._index += 1
+            self.calls.append(messages)
+        return LLMResponse(
+            content=reply,
+            model="mock",
+            prompt_tokens=sum(len(m.get("content", "")) for m in messages),
+            completion_tokens=len(reply),
+            total_tokens=sum(len(m.get("content", "")) for m in messages) + len(reply),
             latency_ms=0.0,
         )

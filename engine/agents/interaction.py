@@ -341,6 +341,42 @@ def _place_name(places: dict | None, place_id: str) -> str:
     return p.name if p is not None else place_id
 
 
+def _activity_for(action: Action, agent: Agent, places: dict | None = None) -> str:
+    """把结构化动作映射为 AGENT_ACT 事件的 activity 语义标签（仅数据层可观测标注）。
+
+    activity 与 kind 正交：kind 保留原始动作类别，activity 给观察者一个粗粒度语义
+    （work/leisure/home/go/eat/sleep/talk/move/avoid/idle）。不影响门控/移动等既有行为。
+    """
+    kind = action.kind
+    if kind == "eat":
+        return "eat"
+    if kind == "go_place":
+        target = action.target or ""
+        if target == agent.workplace:
+            return "work"
+        if "plaza" in target:
+            return "leisure"
+        if places:
+            _, matched = _interests_places(agent, places)
+            if target in matched:
+                return "leisure"
+        if target == agent.home:
+            return "home"
+        return "go"
+    if kind == "move_place":
+        return "home"
+    if kind == "move":
+        return "move"
+    if kind == "move_away":
+        return "avoid"
+    if kind == "speak":
+        return "talk"
+    if kind == "idle":
+        # 睡觉中的 idle 强制动作标为 sleep（区分「原地歇息」与「睡眠」）。
+        return "sleep" if agent.sleeping else "idle"
+    return kind
+
+
 def build_action_prompt(agent: Agent, obs: list[str], memories,
                         game_seconds: float | None = None,
                         places: dict | None = None,
@@ -1005,14 +1041,15 @@ def world_tick_interactive(
         if move_pos is not None and not move_blocked:
             move_toward(a, action.target, world, move_step)
             a.stuck_ticks = 0
-            bus.emit(Event(type=EventType.AGENT_ACT, payload={"action": f"move toward {action.target}", "kind": "move", "position": [a.x, a.y]}, **_context(clock, a)))
+            bus.emit(Event(type=EventType.AGENT_ACT, payload={"action": f"move toward {action.target}", "kind": "move", "activity": _activity_for(action, a), "position": [a.x, a.y]}, **_context(clock, a)))
             a.memory.add(Memory(description=f"{a.name} moved toward {action.target}.", created_tick=clock.tick, last_access_tick=clock.tick, importance=1.0))
         elif move_blocked:
             # 低配碰撞拦截：move 落点被占用 → 原地歇息（等同 idle），额外带 blocked 标记，
             # 让「decide=move 却无 move act」的断链可观测（与普通 idle 事件一致，多一个标记）。
             a.stuck_ticks = 0
             bus.emit(Event(type=EventType.AGENT_ACT,
-                           payload={"action": "idle", "kind": "idle", "blocked": True},
+                           payload={"action": "idle", "kind": "idle", "activity": "idle",
+                                    "blocked": True},
                            **_context(clock, a)))
             a.memory.add(Memory(description=f"{a.name} idled.", created_tick=clock.tick, last_access_tick=clock.tick, importance=2.0))
         elif action.kind == "eat":
@@ -1023,6 +1060,7 @@ def world_tick_interactive(
             a.stuck_ticks = 0
             bus.emit(Event(type=EventType.AGENT_ACT,
                            payload={"action": f"eating at {a.eat_place or 'home'}", "kind": "eat",
+                                    "activity": _activity_for(action, a),
                                     "position": [a.x, a.y]}, **_context(clock, a)))
             if clock.tick - a.eat_start_tick <= 0:
                 a.memory.add(Memory(description=f"{a.name} sat down to eat.",
@@ -1033,7 +1071,7 @@ def world_tick_interactive(
             arrived = move_toward_place(a, action.target, places, world, move_step)
             a.needs.energy -= 0.4
             a.needs.clamp(a.max_energy)
-            bus.emit(Event(type=EventType.AGENT_ACT, payload={"action": f"go to {action.target}", "kind": "move_place", "position": [a.x, a.y]}, **_context(clock, a)))
+            bus.emit(Event(type=EventType.AGENT_ACT, payload={"action": f"go to {action.target}", "kind": "move_place", "activity": _activity_for(action, a), "position": [a.x, a.y]}, **_context(clock, a)))
             a.memory.add(Memory(description=f"{a.name} went toward {action.target}.", created_tick=clock.tick, last_access_tick=clock.tick, importance=1.0))
             # 到达家后不做额外处理：下一 tick sleep_cycle 会看到「在家」→ 入睡（保持状态机单一入口）
             _ = arrived
@@ -1048,7 +1086,7 @@ def world_tick_interactive(
             if not places or action.target not in places:
                 a.needs.energy += 0.1
                 a.needs.clamp(a.max_energy)
-                bus.emit(Event(type=EventType.AGENT_ACT, payload={"action": f"go to unknown {action.target}", "kind": "idle", "position": [a.x, a.y]}, **_context(clock, a)))
+                bus.emit(Event(type=EventType.AGENT_ACT, payload={"action": f"go to unknown {action.target}", "kind": "idle", "activity": _activity_for(action, a, places), "position": [a.x, a.y]}, **_context(clock, a)))
             else:
                 pl = places[action.target]
                 dist = math.hypot(a.x - pl.x, a.y - pl.y)
@@ -1060,12 +1098,12 @@ def world_tick_interactive(
                     a.needs.clamp(a.max_energy)
                     # ② 文案：有职业 → "working at {place}"；无业者 → "visiting {place}"
                     label = f"working at {action.target}" if a.profession else f"visiting {action.target}"
-                    bus.emit(Event(type=EventType.AGENT_ACT, payload={"action": label, "kind": "work", "position": [a.x, a.y]}, **_context(clock, a)))
+                    bus.emit(Event(type=EventType.AGENT_ACT, payload={"action": label, "kind": "work", "activity": _activity_for(action, a, places), "position": [a.x, a.y]}, **_context(clock, a)))
                 else:
                     move_toward_place(a, action.target, places, world, move_step)
                     a.needs.energy -= 0.4
                     a.needs.clamp(a.max_energy)
-                    bus.emit(Event(type=EventType.AGENT_ACT, payload={"action": f"go to {action.target}", "kind": "go_place", "position": [a.x, a.y]}, **_context(clock, a)))
+                    bus.emit(Event(type=EventType.AGENT_ACT, payload={"action": f"go to {action.target}", "kind": "go_place", "activity": _activity_for(action, a, places), "position": [a.x, a.y]}, **_context(clock, a)))
                     a.memory.add(Memory(description=f"{a.name} went to {action.target}.", created_tick=clock.tick, last_access_tick=clock.tick, importance=1.0))
                     if math.hypot(a.x - pl.x, a.y - pl.y) < 0.8:
                         # 本次移动后到达 → 写一条 arrived 记忆（此后已在家判定走 work 分支，不重复写）
@@ -1083,7 +1121,7 @@ def world_tick_interactive(
                 a.stuck_ticks += 1
             else:
                 a.stuck_ticks = 0
-            bus.emit(Event(type=EventType.AGENT_ACT, payload={"action": "move away", "kind": "move_away", "position": [a.x, a.y]}, **_context(clock, a)))
+            bus.emit(Event(type=EventType.AGENT_ACT, payload={"action": "move away", "kind": "move_away", "activity": _activity_for(action, a), "position": [a.x, a.y]}, **_context(clock, a)))
             a.memory.add(Memory(description=f"{a.name} moved away from others.", created_tick=clock.tick, last_access_tick=clock.tick, importance=1.0))
         elif action.kind == "speak":
             text = action.text
@@ -1126,7 +1164,7 @@ def world_tick_interactive(
                 a.conversations.pop(0)
         else:
             a.stuck_ticks = 0
-            bus.emit(Event(type=EventType.AGENT_ACT, payload={"action": "idle", "kind": "idle"}, **_context(clock, a)))
+            bus.emit(Event(type=EventType.AGENT_ACT, payload={"action": "idle", "kind": "idle", "activity": _activity_for(action, a)}, **_context(clock, a)))
             a.memory.add(Memory(description=f"{a.name} idled.", created_tick=clock.tick, last_access_tick=clock.tick, importance=2.0))
         # 被门控的 speak 意图同样记入 recent_speech，让「Do NOT repeat」对远距/被覆盖的台词生效
         if gated_from_speak and intent_text:

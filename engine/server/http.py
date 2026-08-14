@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import mimetypes
 import os
+import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
@@ -240,7 +241,7 @@ class TownHTTPHandler(BaseHTTPRequestHandler):
             else:
                 if not self._serve_static(path):
                     self._send_json({"error": f"not found: {path}"}, status=404)
-        except (BrokenPipeError, ConnectionResetError):
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             pass
         except Exception as e:
             try:
@@ -338,6 +339,20 @@ class TownHTTPServer(ThreadingHTTPServer):
         self.runtime = runtime
         self.static_dir = static_dir
         super().__init__(server_address, TownHTTPHandler)
+
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        """静默连接中断类错误，避免集成测试收尾时刷屏。
+
+        ThreadingMixIn 在 finish_request 抛异常后调用本方法（BaseServer.handle_error 默认
+        打印 traceback）；客户端在请求处理中途断开（SSE 测试收尾 / 浏览器刷新）会在
+        handle_one_request 的 rfile.readline 阶段（早于 do_GET）或响应写入阶段抛
+        ConnectionAbortedError / ConnectionResetError / BrokenPipeError，这些都是正常收尾
+        噪音；其余异常照常打印 traceback 以便排障。
+        """
+        exc = sys.exc_info()[1]
+        if isinstance(exc, (ConnectionAbortedError, ConnectionResetError, BrokenPipeError)):
+            return
+        super().handle_error(request, client_address)
 
 
 def serve(

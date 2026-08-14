@@ -468,7 +468,7 @@ def test_tick_thread_survives_llm_exception(tmp_path):
 def test_resolve_serve_llm_mock():
     raw, model = resolve_serve_llm(mock=True)
     assert model == "mock"
-    assert raw.__class__.__name__ == "MockLLMClient"
+    assert raw.__class__.__name__ == "RotatingMockLLMClient"
 
 
 def test_resolve_serve_llm_requires_key(monkeypatch):

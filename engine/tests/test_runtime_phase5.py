@@ -5,6 +5,8 @@
 """
 from __future__ import annotations
 
+import time
+
 from engine.agents.demo import build_demo_world
 from engine.agents.phase3 import run_phase3_tick
 from engine.core.clock import Clock
@@ -63,6 +65,45 @@ def test_trigger_scheduler_wired_into_runtime(tmp_path):
         assert len(triggers) == 1, "第 100 tick 应恰好 emit 1 条 system.trigger"
         assert triggers[0]["payload"]["kind"] == "external_ai"
         assert triggers[0]["tick"] == 100
+    finally:
+        writer.close()
+
+
+def test_trigger_fires_in_real_tick_thread(tmp_path):
+    """_run 线程级接线：真实 daemon tick 线程每 100 tick emit system.trigger。
+
+    此前只手动推 tick 验证 TriggerScheduler 接线，未验证 runtime.start() 的真实线程
+    会按节奏触发；本测试启动真实线程跑 100+ tick，确认第一条 system.trigger 落在
+    tick % 100 == 0 且 payload.kind == external_ai。时间边界放宽（3s）+ 条件等待兜底。
+    """
+    world, agents = build_demo_world(3)
+    clock = Clock(tick_duration=300.0)
+    writer = JsonlWriter(str(tmp_path / "events.jsonl"))
+    bus = EventBus(writer)
+    # 直接用 MockLLMClient（无网络，决策恒 idle）：线程只验证 trigger 接线，不依赖 LLM 内容。
+    llm = MockLLMClient(reply='{"action":"idle"}')
+    rt = TownRuntime(agents=agents, world=world, clock=clock, llm=llm, bus=bus,
+                     tick_interval=0.01)
+    try:
+        rt.start()
+        try:
+            deadline = time.monotonic() + 3.0
+            triggers: list[dict] = []
+            while time.monotonic() < deadline:
+                triggers = [e for e in rt.recent_events() if e.get("type") == "system.trigger"]
+                if triggers:
+                    break
+                time.sleep(0.1)
+            # 3 秒内无 trigger 再等 2 秒兜底（CI 慢机）
+            if not triggers:
+                time.sleep(2.0)
+        finally:
+            rt.stop()
+        triggers = [e for e in rt.recent_events() if e.get("type") == "system.trigger"]
+        assert triggers, "真实 tick 线程应在 100 tick 后 emit system.trigger"
+        first = triggers[0]
+        assert first["tick"] % 100 == 0, f"首条 trigger 应落在 100 的整数倍 tick，实为 {first['tick']}"
+        assert first["payload"]["kind"] == "external_ai"
     finally:
         writer.close()
 

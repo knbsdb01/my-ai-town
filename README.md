@@ -36,6 +36,8 @@
 
 已完成可玩的最小 AI 小镇：Phase 0–6 全部实现（事件溯源引擎、agent loop、记忆/反思/规划/对话、HTTP 服务、Web 前端四块、扮演角色闭环、优化闭环：客观 gate 指标+optimizer 平行评估+Q13 分级人审+触发、内容 authoring、静态托管单命令部署）。**422 pytest 全绿**（含运行时集成测试：暂停停事件/玩家发言必有带 conversation_id 的回应等）+ 前端 build 通过。运行：`.venv\Scripts\python.exe -m engine.cli.main serve --static-dir frontend/dist`（默认真实 DeepSeek，浏览器开 http://localhost:8080/）。
 
+> **倍速说明**：`set_speed` 只缩放每拍墙钟间隔，不缩短 LLM/检索处理耗时；要跳过游戏内时间请用注入台「跳到早晨/夜晚」或 `set_clock` 的 `seek`。
+
 **生活模拟**：NPC 有吃饭/睡觉/工作/娱乐/休息节律（确定性调度器）+ 主动发言冷却；**对话状态机**（第 1 批修复）：玩家与 NPC 的对话从「概率有回应」升级为「义务闭环」——玩家发言自动与空闲居民建立对话（invited→walking_over→participating），NPC 被强制走近并轮替回应，事件带 conversation_id，`/agent/<id>` 暴露对话消息；**对话目标**：speak 可指定 1 或多个对象（被指定者必达且知情、会针对回应），路人偷听留下低重要性印象（overheard 记忆）；**记忆持久化**：每角色独立文件 `data/memories/<agent_id>.json`（`--memories-dir` 可配，重启自动恢复）；**中文检索**：lexical_relevance 改为 token 级混合评分（unigram/词序 bigram/CJK 字集 Jaccard 取最大，可选 jieba 词级切分）——此前中文语义相关句相关性恒 0 已修复；**LLM 重试**：chat 对 429/5xx/网络错误指数退避重试（照搬 ai-town retryWithBackoff）。
 
 ### 界面重塑（ui-reshape）
