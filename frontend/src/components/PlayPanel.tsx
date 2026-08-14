@@ -56,6 +56,15 @@ export function PlayPanel({ chatTargetId, chatTargetName, onEndChat }: PlayPanel
       setError(zh.playPanel.errSourceId)
       return
     }
+    // F-10：move 必须给出有效数字坐标；空串经 Number('') 会变成 0，导致瞬移 (0,0)
+    if (action === 'move') {
+      const xText = x.trim()
+      const yText = y.trim()
+      if (xText === '' || yText === '' || Number.isNaN(Number(xText)) || Number.isNaN(Number(yText))) {
+        setError(zh.playPanel.errCoord)
+        return
+      }
+    }
     setBusy(true)
     setResult(null)
     setError(null)

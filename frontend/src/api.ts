@@ -161,8 +161,10 @@ export function fetchMap(): Promise<MapContent> {
   return getJson<MapContent>('/map')
 }
 
-export function fetchSummary(): Promise<Summary> {
-  return getJson<Summary>('/summary')
+export function fetchSummary(limit?: number): Promise<Summary> {
+  // F-11：limit 为正数时只取各列表最后 limit 条，避免缓冲 1 万条时全量轮询放大请求体。
+  const path = typeof limit === 'number' && limit > 0 ? `/summary?limit=${limit}` : '/summary'
+  return getJson<Summary>(path)
 }
 
 export interface StreamEvent {
@@ -177,8 +179,10 @@ export interface StreamEvent {
 export function streamEvents(
   onEvent: (event: StreamEvent) => void,
   onError?: (event: Event) => void,
+  onReconnect?: () => void,
 ): () => void {
   const source = new EventSource(baseUrl + '/events')
+  let reconnecting = false
   source.onmessage = (msg) => {
     if (typeof msg.data !== 'string') return
     try {
@@ -187,7 +191,19 @@ export function streamEvents(
       // 无法解析的数据行忽略（服务端心跳是注释，不会进入 onmessage）
     }
   }
-  source.onerror = onError ? (ev) => onError(ev) : null
+  source.onopen = () => {
+    // F-7：断线自动重连后服务端会全量重放缓冲（seq 从 0 起）。在重连边界（此前已因
+    // onerror 进入重连态）回调一次 onReconnect，让调用方复位 seq 游标，避免把「重连重放」
+    // 误判为「服务端重启」或继续丢弃新事件。首次成功打开（无 onerror）不触发。
+    if (reconnecting && onReconnect) {
+      reconnecting = false
+      onReconnect()
+    }
+  }
+  source.onerror = (ev) => {
+    reconnecting = true
+    if (onError) onError(ev)
+  }
   return () => source.close()
 }
 

@@ -14,6 +14,7 @@ export const zh = {
     x: 'X',
     y: 'Y',
     errSourceId: '请填写来源',
+    errCoord: 'x/y 必须是数字',
   },
   injection: {
     commandLabels: {

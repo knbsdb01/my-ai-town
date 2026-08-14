@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { updateAgent } from '../api'
 import type { AgentDetail } from '../api'
 import { zh } from '../zh'
@@ -24,20 +24,6 @@ export function EditAgentDialog({ detail, onClose, onSaved }: EditAgentDialogPro
   const [interests, setInterests] = useState(detail.interests.join('，'))
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [saved, setSaved] = useState(false)
-  const timerRef = useRef<number | null>(null)
-
-  useEffect(() => {
-    return () => {
-      if (timerRef.current !== null) window.clearTimeout(timerRef.current)
-    }
-  }, [])
-
-  function flashSaved() {
-    setSaved(true)
-    if (timerRef.current !== null) window.clearTimeout(timerRef.current)
-    timerRef.current = window.setTimeout(() => setSaved(false), 2000)
-  }
 
   async function handleSave() {
     const me = Number(maxEnergy)
@@ -66,7 +52,6 @@ export function EditAgentDialog({ detail, onClose, onSaved }: EditAgentDialogPro
         throw new Error(resp.error || '保存失败：服务端未返回居民信息')
       }
       onSaved(resp.agent)
-      flashSaved()
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
@@ -92,7 +77,6 @@ export function EditAgentDialog({ detail, onClose, onSaved }: EditAgentDialogPro
       setWorkplace(resp.agent.workplace)
       setInterests(resp.agent.interests.join('，'))
       onSaved(resp.agent)
-      flashSaved()
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
@@ -215,7 +199,6 @@ export function EditAgentDialog({ detail, onClose, onSaved }: EditAgentDialogPro
           <p className="edit-hint">{zh.editAgent.hint}</p>
 
           {error && <div className="edit-error">{error}</div>}
-          {saved && <div className="edit-saved">已保存</div>}
 
           <div className="edit-actions">
             <button

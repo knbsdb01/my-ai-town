@@ -506,6 +506,18 @@
   box-shadow: 0 0 10px rgba(245, 197, 107, 0.2);
 }
 
+.obs-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.obs-saved {
+  color: var(--green);
+  font-size: 12px;
+  font-weight: 600;
+}
+
 /* ---------- 编辑居民弹窗 ---------- */
 
 .edit-dialog-overlay {
@@ -576,12 +588,6 @@
   font-size: 12px;
   margin: 8px 0;
   word-break: break-all;
-}
-
-.edit-saved {
-  color: var(--green);
-  font-size: 12px;
-  margin: 8px 0;
 }
 
 .edit-actions {

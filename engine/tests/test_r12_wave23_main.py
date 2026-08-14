@@ -121,7 +121,9 @@ def test_direct_agent_writes_high_importance_memory(tmp_path):
 def test_move_memories_have_low_importance(tmp_path):
     world = World(20, 20)
     a = Agent(agent_id="a", name="A", identity="", plan="chat", x=1.0, y=1.0)
-    b = Agent(agent_id="b", name="B", identity="", plan="chat", x=3.0, y=1.0)
+    # 低配碰撞：目标距离 2.0 时，走 step=1.5 的落点距目标 0.5 < 0.6 → 会被占用拦截、不产生
+    # moved 记忆。这里把目标放到 3.0 格外（落点距目标 1.5 > 0.6），保证仍能验证 move 记忆降权。
+    b = Agent(agent_id="b", name="B", identity="", plan="chat", x=4.0, y=1.0)
     for ag in (a, b):
         world.add_entity(ag.agent_id, ag.x, ag.y)
     from engine.agents.interaction import world_tick_interactive

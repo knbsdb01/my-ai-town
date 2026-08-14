@@ -55,6 +55,9 @@ STRESS_LEISURE = 70.0        # 压力高于此值 → 去兴趣地点放松
 AT_PLACE_DISTANCE = 0.8      # 距娱乐地点 < 此值视为已到
 SPEAK_COOLDOWN_TICKS = 6     # 主动发言冷却（tick）；被点名/被玩家搭话的回应不受限
 
+# 低配碰撞：move 落点附近（< 此半径，约一格）已有其他 agent 实体 → 本 tick 不移动（视为 idle）。
+COLLISION_RADIUS = 0.6
+
 
 @dataclass
 class Action:
@@ -502,17 +505,44 @@ def build_action_prompt(agent: Agent, obs: list[str], memories,
     return "\n".join(lines)
 
 
-def move_toward(agent: Agent, target_id: str, world: World, step: float = 1.5) -> None:
+def next_position_toward(agent: Agent, target_id: str, world: World, step: float = 1.5) -> tuple[float, float] | None:
+    """纯计算本 tick 沿 target 方向走 step 的落点；目标不存在/已到达返回 None（不移动）。
+
+    move_toward 与 phase 2 应用段共享此逻辑，保证「碰撞判定用的落点」与「实际移动落点」一致。
+    """
+    if not world.contains(target_id):
+        return None
     tpos = world.position(target_id)
     apos = world.position(agent.agent_id)
     dx, dy = tpos.x - apos.x, tpos.y - apos.y
     dist = math.hypot(dx, dy)
     if dist <= 1e-6:
-        return
+        return None
     nx = apos.x + dx / dist * step
     ny = apos.y + dy / dist * step
     nx = max(0.0, min(float(world.width - 1), nx))
     ny = max(0.0, min(float(world.height - 1), ny))
+    return nx, ny
+
+
+def _cell_occupied(pos: tuple[float, float], self_agent: Agent, agents: list[Agent], world: World) -> bool:
+    """落点附近（< COLLISION_RADIUS）是否已有其他 agent 实体。
+
+    任一 other（≠self 且仍在世界内）距落点 < COLLISION_RADIUS 即视为被占用。
+    """
+    for other in agents:
+        if other.agent_id == self_agent.agent_id or not world.contains(other.agent_id):
+            continue
+        if math.hypot(other.x - pos[0], other.y - pos[1]) < COLLISION_RADIUS:
+            return True
+    return False
+
+
+def move_toward(agent: Agent, target_id: str, world: World, step: float = 1.5) -> None:
+    pos = next_position_toward(agent, target_id, world, step)
+    if pos is None:
+        return
+    nx, ny = pos
     agent.x, agent.y = nx, ny
     world.move_entity(agent.agent_id, nx, ny)
 
@@ -954,20 +984,37 @@ def world_tick_interactive(
             decide_payload["gated_from_speak"] = True
             decide_payload["intent"] = intent_text
         bus.emit(Event(type=EventType.AGENT_DECIDE, payload=decide_payload, **_context(clock, a)))
+        # 低配碰撞：move 落点附近已有其他 agent 实体 → 本 tick 视为 idle（不移动、不写
+        # moved 记忆、不扣 move 体力，改按 idle +0.1），并 emit blocked=True 的 idle act
+        # 事件让拦截可观测。只对 kind=="move" 生效。
+        move_pos = None
+        if action.kind == "move" and action.target and world.contains(action.target):
+            move_pos = next_position_toward(a, action.target, world, move_step)
+        move_blocked = move_pos is not None and _cell_occupied(move_pos, a, agents, world)
         # 阶段 B：活动消耗（300s/tick 下按比例缩放：speak -0.2 / move -0.4 / idle +0.1），
         # 每次动作后 clamp 到体力上限。move_place 在它自己的分支里单独扣 0.4（避免双扣）。
         if action.kind == "speak":
             a.needs.energy -= 0.2
+        elif action.kind == "move" and move_blocked:
+            a.needs.energy += 0.1  # 被占用 → 原地歇息（等同 idle）
         elif action.kind in ("move", "move_away"):
             a.needs.energy -= 0.4
         elif action.kind == "idle":
             a.needs.energy += 0.1
         a.needs.clamp(a.max_energy)
-        if action.kind == "move" and action.target and world.contains(action.target):
+        if move_pos is not None and not move_blocked:
             move_toward(a, action.target, world, move_step)
             a.stuck_ticks = 0
             bus.emit(Event(type=EventType.AGENT_ACT, payload={"action": f"move toward {action.target}", "kind": "move", "position": [a.x, a.y]}, **_context(clock, a)))
             a.memory.add(Memory(description=f"{a.name} moved toward {action.target}.", created_tick=clock.tick, last_access_tick=clock.tick, importance=1.0))
+        elif move_blocked:
+            # 低配碰撞拦截：move 落点被占用 → 原地歇息（等同 idle），额外带 blocked 标记，
+            # 让「decide=move 却无 move act」的断链可观测（与普通 idle 事件一致，多一个标记）。
+            a.stuck_ticks = 0
+            bus.emit(Event(type=EventType.AGENT_ACT,
+                           payload={"action": "idle", "kind": "idle", "blocked": True},
+                           **_context(clock, a)))
+            a.memory.add(Memory(description=f"{a.name} idled.", created_tick=clock.tick, last_access_tick=clock.tick, importance=2.0))
         elif action.kind == "eat":
             # 生活行为（修复问题 1）：原地吃饭恢复饱腹、缓解压力；首次吃饭写一条记忆。
             a.needs.satiety += EAT_SATIETY_PER_TICK

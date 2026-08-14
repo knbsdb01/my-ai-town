@@ -146,8 +146,11 @@ export class TownRenderer {
   constructor(host: HTMLElement, opts: TownRendererOptions) {
     this.host = host
     this.opts = opts
-    this.app = new Application()
-    this.app
+    // F-6：把 Application 存到局部变量——init() 是异步的，destroy() 可能在 resolve 前
+    // 把 this.app 置 null；then 回调必须用局部 app 才能销毁孤儿 Application（否则泄漏 WebGL 上下文）。
+    const app = new Application()
+    this.app = app
+    app
       .init({
         resizeTo: host,
         background: 0x221b2e,
@@ -158,7 +161,8 @@ export class TownRenderer {
       })
       .then(() => {
         if (this.disposed) {
-          this.app?.destroy(true, { children: true })
+          app.destroy(true, { children: true })
+          this.app = null
           return
         }
         this.ready = true
@@ -166,6 +170,12 @@ export class TownRenderer {
       })
       .catch((err: unknown) => {
         console.error('TownRenderer init failed', err)
+        // F-6：init reject 且此时已被 destroy（disposed）→ 用构造时的局部 app 销毁孤儿
+        // Application 并把 this.app 置空，避免 WebGL 上下文泄漏（与 .then 的 disposed 分支对称）。
+        if (this.disposed) {
+          app.destroy(true, { children: true })
+          this.app = null
+        }
       })
   }
 
@@ -528,9 +538,19 @@ export class TownRenderer {
     return { node, body, sprite, frames, baseScale }
   }
 
+  /** F-7：SSE 重连边界复位 seq 游标（重连后服务端全量重放缓冲、seq 从 0 起）。 */
+  resetSeq(): void {
+    this.lastSeq = -1
+  }
+
   pushEvent(ev: StreamEvent): void {
-    if (typeof ev.seq === 'number' && ev.seq <= this.lastSeq) return
-    if (typeof ev.seq === 'number') this.lastSeq = ev.seq
+    if (typeof ev.seq === 'number') {
+      // F-7：seq 去重只做单调递增判断。服务端重启 / SSE 重连导致的 seq 回退，由 GameView
+      // 在重连边界调用 resetSeq() 复位游标兜底，不再用 1000 阈值启发式（那会误杀正常
+      // 重连重放，又漏掉缓冲 <1000 的短会话重启）。若仍有乱序重放，重连复位同样兜底。
+      if (ev.seq <= this.lastSeq) return
+      this.lastSeq = ev.seq
+    }
     const payload = (ev.payload ?? {}) as Record<string, unknown>
     const agentKey = ev.agent_id ? 'a:' + String(ev.agent_id) : null
     switch (ev.type) {
@@ -889,7 +909,10 @@ export class TownRenderer {
       app.renderer.off('resize', this.layout)
       app.ticker.remove(this.tick)
       app.destroy(true, { children: true })
+      this.app = null
+      return
     }
-    this.app = null
+    // F-6：init 尚未完成（未 ready）时不置空 this.app——保留引用，
+    // 由 init().then 回调里的局部 app 负责销毁孤儿 Application 并把 this.app 置 null。
   }
 }

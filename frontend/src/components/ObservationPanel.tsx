@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { fetchAgent, fetchSummary } from '../api'
 import type { AgentDetail, LLMResponseEvent, MemoryEntry } from '../api'
 import type { Selected } from '../App'
@@ -75,6 +75,9 @@ const GROUP_ORDER = ['plan', 'observation'] as const
 
 const LLM_RESPONSE_LIMIT = 5
 
+// F-11：观察面板自动刷新周期（ms）——选中期间周期性重新拉取，避免位置/需求/记忆流冻结
+const REFRESH_MS = 2500
+
 function evidenceIds(m: MemoryEntry): string[] {
   const raw = m.metadata?.evidence_ids
   if (Array.isArray(raw)) return raw.map((x) => String(x))
@@ -89,12 +92,30 @@ function summarize(content: string | null): string {
 export function ObservationPanel({ selected }: ObservationPanelProps) {
   const [detail, setDetail] = useState<AgentDetail | null>(null)
   const [editing, setEditing] = useState(false)
+  const [savedFlash, setSavedFlash] = useState(false)
+  const savedTimerRef = useRef<number | null>(null)
   const [llmResponses, setLlmResponses] = useState<LLMResponseEvent[]>([])
   const [error, setError] = useState<string | null>(null)
   const selectedAgentId = selected?.kind === 'agent' ? selected.id : null
   const selectedPlayerId = selected?.kind === 'player' ? selected.id : null
   const selectedAiId = selected?.kind === 'ai' ? selected.id : null
 
+  // F-9：「已保存」提示状态上移到父组件——弹窗保存后立即关闭（卸载），
+  // 弹窗内部 flashSaved 的 setState 永不渲染；改由父组件渲染并 2.5s 后清除。
+  const flashSaved = (): void => {
+    setSavedFlash(true)
+    if (savedTimerRef.current !== null) window.clearTimeout(savedTimerRef.current)
+    savedTimerRef.current = window.setTimeout(() => setSavedFlash(false), 2500)
+  }
+
+  useEffect(() => {
+    return () => {
+      if (savedTimerRef.current !== null) window.clearTimeout(savedTimerRef.current)
+    }
+  }, [])
+
+  // F-11：选中期间周期性刷新 detail。EditAgentDialog 用受控表单、state 仅在挂载时从
+  // detail 初始化一次，因此刷新只更新面板展示，不会覆盖用户未保存的编辑。
   useEffect(() => {
     let cancelled = false
     if (!selectedAgentId) {
@@ -119,11 +140,14 @@ export function ObservationPanel({ selected }: ObservationPanelProps) {
       }
     }
     void load()
+    const timer = window.setInterval(() => void load(), REFRESH_MS)
     return () => {
       cancelled = true
+      window.clearInterval(timer)
     }
   }, [selectedAgentId])
 
+  // F-11：LLM 响应列表随 detail 一起周期刷新（保持「仅选中时加载」的现有语义）。
   useEffect(() => {
     let cancelled = false
     if (!selectedAgentId) {
@@ -132,7 +156,8 @@ export function ObservationPanel({ selected }: ObservationPanelProps) {
     }
     const load = async () => {
       try {
-        const summary = await fetchSummary()
+        // F-11：只用最近 50 条 LLM 响应，避免 1 万条全量轮询放大请求体。
+        const summary = await fetchSummary(50)
         if (!cancelled) {
           setLlmResponses(
             summary.llm_responses
@@ -145,8 +170,10 @@ export function ObservationPanel({ selected }: ObservationPanelProps) {
       }
     }
     void load()
+    const timer = window.setInterval(() => void load(), REFRESH_MS)
     return () => {
       cancelled = true
+      window.clearInterval(timer)
     }
   }, [selectedAgentId])
 
@@ -214,9 +241,12 @@ export function ObservationPanel({ selected }: ObservationPanelProps) {
     <section className="observation-panel">
       <h2>
         观察面板 · {detail.name}
-        <button className="obs-edit-btn" onClick={() => setEditing(true)}>
-          编辑
-        </button>
+        <span className="obs-head-actions">
+          {savedFlash && <span className="obs-saved">✓ 已保存</span>}
+          <button className="obs-edit-btn" onClick={() => setEditing(true)}>
+            编辑
+          </button>
+        </span>
       </h2>
       <div className="obs-body">
         <div className="obs-card">
@@ -388,6 +418,7 @@ export function ObservationPanel({ selected }: ObservationPanelProps) {
           onSaved={(d) => {
             setDetail(d)
             setEditing(false)
+            flashSaved()
           }}
         />
       )}
