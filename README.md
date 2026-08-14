@@ -34,4 +34,13 @@
 
 ## 状态
 
-已完成可玩的最小 AI 小镇：Phase 0–6 全部实现（事件溯源引擎、agent loop、记忆/反思/规划/对话、HTTP 服务、Web 前端四块、扮演角色闭环、优化闭环：客观 gate 指标+optimizer 平行评估+Q13 分级人审+触发、内容 authoring、静态托管单命令部署）。212 pytest 全绿 + 前端 build 通过。运行：`.venv\Scripts\python.exe -m engine.cli.main serve --static-dir frontend/dist`（默认真实 DeepSeek，浏览器开 http://localhost:8080/）。
+已完成可玩的最小 AI 小镇：Phase 0–6 全部实现（事件溯源引擎、agent loop、记忆/反思/规划/对话、HTTP 服务、Web 前端四块、扮演角色闭环、优化闭环：客观 gate 指标+optimizer 平行评估+Q13 分级人审+触发、内容 authoring、静态托管单命令部署）。228 pytest 全绿 + 前端 build 通过。运行：`.venv\Scripts\python.exe -m engine.cli.main serve --static-dir frontend/dist`（默认真实 DeepSeek，浏览器开 http://localhost:8080/）。
+
+### 界面重塑（ui-reshape）
+
+前端已重塑为「活的小镇」视觉（程序化矢量自绘，借鉴 Godot 参考项目的动画概念而非照抄）：
+
+- **世界渲染**：地图 authoring 内容 `data/map.json`（建筑/道路/广场/路灯，`GET /map` 提供，纯展示、模拟逻辑零改动）；角色平滑移动 + 朝向 + 行走起伏，Y 排序 + 建筑前景遮挡；头顶对话气泡 / 动作芯片 / LLM 思考指示。
+- **氛围**：昼夜环境光（11 关键帧插值）、夜晚路灯/窗光、天气（云影/雨/雪/雷暴闪电）、烟囱烟。
+- **布局**：顶栏（游戏时钟 + 天气）+ 中心舞台 + 右侧观察抽屉（居民列表/观察面板）+ 底部三标签控制台（事件日志/扮演角色/注入台）；全程可观测能力（记忆流/反思树/LLM 调用/事件日志/神视角注入）原样保留。
+- **操控**：WASD/方向键移动、点击地面行走、面板快捷发言（底层全走 `POST /input`）。
