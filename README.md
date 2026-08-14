@@ -34,7 +34,7 @@
 
 ## 状态
 
-已完成可玩的最小 AI 小镇：Phase 0–6 全部实现（事件溯源引擎、agent loop、记忆/反思/规划/对话、HTTP 服务、Web 前端四块、扮演角色闭环、优化闭环：客观 gate 指标+optimizer 平行评估+Q13 分级人审+触发、内容 authoring、静态托管单命令部署）。228 pytest 全绿 + 前端 build 通过。运行：`.venv\Scripts\python.exe -m engine.cli.main serve --static-dir frontend/dist`（默认真实 DeepSeek，浏览器开 http://localhost:8080/）。
+已完成可玩的最小 AI 小镇：Phase 0–6 全部实现（事件溯源引擎、agent loop、记忆/反思/规划/对话、HTTP 服务、Web 前端四块、扮演角色闭环、优化闭环：客观 gate 指标+optimizer 平行评估+Q13 分级人审+触发、内容 authoring、静态托管单命令部署）。229 pytest 全绿 + 前端 build 通过。运行：`.venv\Scripts\python.exe -m engine.cli.main serve --static-dir frontend/dist`（默认真实 DeepSeek，浏览器开 http://localhost:8080/）。
 
 ### 界面重塑（ui-reshape）
 
