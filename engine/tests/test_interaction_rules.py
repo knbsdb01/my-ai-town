@@ -200,10 +200,12 @@ def test_avoid_agent_move_action_with_neighbor_becomes_move_away():
     assert out.kind == "move_away"
 
 
-def test_avoid_agent_speak_action_with_neighbor_becomes_move_away():
+def test_avoid_agent_speak_action_with_nearby_neighbor_stays_speak():
+    # R14-1：近距离邻居时，就近发言（目标 ≤ SPEAK_DISTANCE）保留——沉默的逃亡者
+    # 不如脾气差的对话者鲜活；不再无条件覆盖为 move_away。
     world, a, b = _two_agent_world(5.0, 5.0, 6.0, 5.0, a_plan="avoid people")
     out = apply_interaction_rules(Action(kind="speak", target="b", text="hi"), a, world, [a, b])
-    assert out.kind == "move_away"
+    assert out.kind == "speak"
 
 
 # ---- Bug 2：门控用决策时点距离，而非本 tick 已移动后的距离 ----

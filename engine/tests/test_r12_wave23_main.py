@@ -39,8 +39,9 @@ def _avoid_world(distance):
 
 def test_avoid_close_distance_forces_move_away_for_all_actions():
     world, avoid, agents = _avoid_world(1.0)  # ≤ AVOID_CLOSE
+    # R14-1：近距离「就近发言」保留；move/idle 仍被覆盖为 move_away
+    assert apply_interaction_rules(Action(kind="speak", target="other", text="hi"), avoid, world, agents).kind == "speak"
     assert apply_interaction_rules(Action(kind="move", target="other"), avoid, world, agents).kind == "move_away"
-    assert apply_interaction_rules(Action(kind="speak", target="other", text="hi"), avoid, world, agents).kind == "move_away"
     assert apply_interaction_rules(Action(kind="idle"), avoid, world, agents).kind == "move_away"
 
 

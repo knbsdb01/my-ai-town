@@ -72,6 +72,10 @@ class MemoryStream:
         self.memories: list[Memory] = []
 
     def add(self, memory: Memory) -> None:
+        # R14-4：与最近一条记忆完全重复时跳过（只去连续完全重复，控制线性膨胀，
+        # 不做语义去重、不改检索；调用方不接收返回值，跳过是安全的）
+        if self.memories and self.memories[-1].description == memory.description:
+            return
         if not memory.id:
             memory.id = f"m{len(self.memories)}"
         self.memories.append(memory)

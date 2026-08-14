@@ -13,7 +13,7 @@ from engine.core.event_bus import EventBus
 from engine.core.event_types import EventType
 from engine.core.world import World
 from engine.llm.budget import TokenBudget
-from engine.memory.memory import Memory
+from engine.memory.memory import Memory, lexical_relevance
 
 from .agent import Agent, PERCEIVE_RADIUS
 from .loop import _context, _perceive_retrieve
@@ -64,6 +64,14 @@ def build_action_prompt(agent: Agent, obs: list[str], memories) -> str:
         "If your last two lines were about the same topic, switch to a different one — "
         "ask about the other person, mention something you just perceived, or act on your goal."
     )
+    # R14-2 话题锁死硬提示：最后两句词法相似度过高 → 强制换题（人设驱动的同题循环用弱提示压不住）
+    if len(agent.recent_speech) >= 2:
+        sim = lexical_relevance(agent.recent_speech[-1], agent.recent_speech[-2])
+        if sim > 0.25:
+            lines.append(
+                f"Your last two lines were nearly identical in subject (similarity {sim:.2f}). "
+                "You MUST change the subject this turn — do NOT mention the same topic again."
+            )
     # R13-1 追逐疲劳提示：连续朝同一目标无进展时引导放弃（硬规则在 1c 门控段，>=6 强制 idle）
     if agent.consecutive_same_target >= 3 and agent.last_move_target:
         lines.append(
@@ -87,6 +95,12 @@ def build_action_prompt(agent: Agent, obs: list[str], memories) -> str:
         "Do NOT repeat yourself or merely rephrase your previous line. "
         "Advance the topic or respond to what others said. Keep speech under 120 characters."
     )
+    # R14-3 回避人设发言引导：不必每次逃跑，可以嘟囔或简短回话
+    if "avoid" in agent.plan.lower():
+        lines.append(
+            "Even though you prefer to keep your distance, you may grumble to yourself "
+            "or give a curt reply if someone speaks to you — you do not have to flee every time."
+        )
     return "\n".join(lines)
 
 
@@ -165,6 +179,14 @@ def apply_interaction_rules(action: Action, agent: Agent, world: World, agents: 
                 nearest = d
         if nearest is not None and nearest <= AVOID_RADIUS:
             if nearest <= AVOID_CLOSE:
+                # R14-1：近距离允许「就近发言」——目标为 None（嘟囔/广播）或目标在
+                # SPEAK_DISTANCE 内的 speak 保留（沉默的逃亡者不如脾气差的对话者鲜活）；
+                # 但对远处喊话仍 move_away（否则会被 speak 门控转成走向人群，与 avoid 冲突）。
+                if action.kind == "speak":
+                    if action.target is None or not world.contains(action.target):
+                        return action
+                    if apos.distance(world.position(action.target)) <= SPEAK_DISTANCE:
+                        return action
                 return Action(kind="move_away")
             if action.kind == "move":
                 return Action(kind="move_away")
