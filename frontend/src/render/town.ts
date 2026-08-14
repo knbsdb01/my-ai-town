@@ -79,8 +79,11 @@ interface Ripple {
   y: number
 }
 
+// 点击/选中类型：居民 | 人类玩家 | AI 化身（AI 化身不是居民，点击不能走 fetchAgent）
+export type SelectKind = 'agent' | 'player' | 'ai'
+
 export interface TownRendererOptions {
-  onSelectAgent: (id: string, kind: 'agent' | 'player') => void
+  onSelectAgent: (id: string, kind: SelectKind) => void
   onGroundClick: (x: number, y: number) => void
   /** 点击 NPC 旁弹框的「聊天」按钮（App 层进入/退出定向聊天） */
   onChatAgent: (id: string) => void
@@ -88,7 +91,7 @@ export interface TownRendererOptions {
 
 // 选中目标（结构与 App.Selected 兼容，避免渲染层反向依赖 React 组件）
 export interface SelTarget {
-  kind: 'agent' | 'player'
+  kind: SelectKind
   id: string
 }
 
@@ -386,12 +389,13 @@ export class TownRenderer {
     for (const [id, agent] of Object.entries(state.agents)) {
       const key = 'a:' + id
       seen.add(key)
-      this.upsertEntity(key, id, agent.name, agent.x, agent.y, false)
+      this.upsertEntity(key, id, agent.name, agent.x, agent.y, 'agent')
     }
     for (const [sid, player] of Object.entries(state.players)) {
       const key = 'p:' + sid
       seen.add(key)
-      this.upsertEntity(key, sid, player.name, player.x, player.y, true)
+      // AI 化身不画金色三角玩家标记，但仍可点击选中、有名字标签；点击上报 kind='ai'
+      this.upsertEntity(key, sid, player.name, player.x, player.y, player.kind === 'ai' ? 'ai' : 'player')
     }
     for (const [key, e] of this.entities) {
       if (!seen.has(key)) {
@@ -403,7 +407,7 @@ export class TownRenderer {
     }
   }
 
-  private upsertEntity(key: string, id: string, name: string, x: number, y: number, isPlayer: boolean): void {
+  private upsertEntity(key: string, id: string, name: string, x: number, y: number, kind: SelectKind): void {
     const existing = this.entities.get(key)
     if (existing) {
       const cx = this.displayX(existing)
@@ -418,7 +422,7 @@ export class TownRenderer {
       }
       return
     }
-    const { node, body, sprite, frames, baseScale } = this.makeCharacter(name, id, isPlayer)
+    const { node, body, sprite, frames, baseScale } = this.makeCharacter(name, id, kind)
     this.worldLayer.addChild(node)
     const e: Entity = {
       key, id, node, body, sprite, baseScale,
@@ -438,13 +442,14 @@ export class TownRenderer {
     return e.fromY + (e.toY - e.fromY) * f
   }
 
-  private makeCharacter(name: string, id: string, isPlayer: boolean): {
+  private makeCharacter(name: string, id: string, kind: SelectKind): {
     node: Container
     body: Container
     sprite: Sprite
     frames: Record<LpcDir, Texture[]>
     baseScale: { v: number }
   } {
+    const isPlayer = kind === 'player'
     const node = new Container()
     const body = new Container()
 
@@ -514,8 +519,9 @@ export class TownRenderer {
     hit.cursor = 'pointer'
     hit.on('pointerdown', (ev) => {
       ev.stopPropagation()
-      // 修复：玩家实体也带 kind，点击玩家不再被当作 agent 选中（曾致观察面板 404）
-      this.opts.onSelectAgent(id, isPlayer ? 'player' : 'agent')
+      // 修复：点击实体按真实身份上报 kind——居民 'agent'、玩家 'player'、AI 化身 'ai'，
+      // 避免 AI 化身被当作 agent 选中（曾致观察面板 404）
+      this.opts.onSelectAgent(id, kind)
     })
     node.addChild(hit)
 
@@ -538,6 +544,16 @@ export class TownRenderer {
         const sid = String(payload.source_id ?? '')
         const text = String(payload.text ?? '')
         if (sid && text) this.addBubble('p:' + sid, text, SPEAK_TTL, 'speak')
+        break
+      }
+      case 'ai.speak': {
+        const sid = String(payload.source_id ?? '')
+        const text = String(payload.text ?? '')
+        if (sid && text) this.addBubble('p:' + sid, text, SPEAK_TTL, 'speak')
+        break
+      }
+      case 'ai.move': {
+        // AI 化身移动：实体位置由 /state 的 players 同步（syncEntities），事件侧无需气泡
         break
       }
       case 'agent.act': {

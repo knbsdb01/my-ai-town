@@ -23,6 +23,8 @@ export interface PlayerState {
   name: string
   x: number
   y: number
+  /** 外部输入种类：player（人类玩家）| ai（AI 化身） */
+  kind?: string
 }
 
 export interface TownState {

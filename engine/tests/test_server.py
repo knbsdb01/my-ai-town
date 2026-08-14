@@ -341,7 +341,7 @@ def test_player_move_creates_entity_and_state(tmp_path):
         # 玩家落成世界实体，且 state() 含 players[source_id]
         assert runtime.world.contains("player:p1")
         state = json.loads(_request(port, "GET", "/state")[1].decode("utf-8"))
-        assert state["players"]["p1"] == {"name": "p1", "x": 2.0, "y": 2.0}
+        assert state["players"]["p1"] == {"name": "p1", "x": 2.0, "y": 2.0, "kind": "player"}
 
         # 玩家是世界实体 → agent.perceive 经 world.neighbors 能看到
         obs = runtime.town.agents["lucky"].perceive(runtime.world)

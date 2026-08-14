@@ -14,8 +14,9 @@ const STATE_INTERVAL_MS = 250
 
 type DockTab = 'log' | 'play' | 'inject'
 
-// 选中类型区分居民/玩家（修复：点击玩家小人曾导致观察面板 404）
-export type Selected = { kind: 'agent' | 'player'; id: string }
+// 选中类型区分居民/玩家/AI 化身（修复：点击玩家小人曾导致观察面板 404；
+// AI 化身也需单独区分，点击后不再被当作 agent 去 fetchAgent 导致 404）
+export type Selected = { kind: 'agent' | 'player' | 'ai'; id: string }
 
 function App() {
   const [state, setState] = useState<TownState | null>(null)

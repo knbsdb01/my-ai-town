@@ -17,17 +17,28 @@ const KIND_BY_TYPE: Record<string, EntryKind> = {
   'agent.act': 'action',
   'agent.speak': 'speak',
   'agent.decide': 'decision',
+  // F-5：玩家/AI 化身自身言行也进入事件日志
+  'player.speak': 'speak',
+  'player.move': 'action',
+  'ai.speak': 'speak',
+  'ai.move': 'action',
 }
 
 function toEntry(ev: StreamEvent): LogEntry | null {
   const kind = KIND_BY_TYPE[ev.type]
   if (!kind) return null
   const payload = (ev.payload ?? {}) as Record<string, unknown>
-  const agent = ev.agent_id ?? '?'
+  // player/ai 事件无 agent_id，用 payload.source_id 兜底（否则显示 '?'）
+  const agent = ev.agent_id ?? String(payload.source_id ?? '?')
   const tick = typeof ev.tick === 'number' ? ev.tick : 0
   let text = ''
   if (kind === 'action') {
-    text = String(payload.action ?? '')
+    const action = String(payload.action ?? '')
+    if (action) {
+      text = action
+    } else if (typeof payload.x === 'number' && typeof payload.y === 'number') {
+      text = '移动到 (' + String(payload.x) + ', ' + String(payload.y) + ')'
+    }
   } else if (kind === 'speak') {
     text = '「' + String(payload.text ?? '') + '」'
   } else {

@@ -461,31 +461,28 @@ class TownRuntime:
     ) -> None:
         """外部输入：kind in {player, ai}，action in {speak, move}。
 
-        player.* 走「扮演角色闭环」：move 落成世界实体，speak 注入半径内 agent 的 heard；
-        可选 target_id 做定向发言（点 NPC 聊天）：目标 NPC 必达且明确「你是在跟它说话」。
-        ai.* 复用 CommandHandler 已注册的处理器（纯事件）。
+        player.* 与 ai.* 共用「扮演角色闭环」：move 落成世界实体（统一 "player:" 前缀），
+        speak 注入半径内 agent 的 heard；可选 target_id 做定向发言（点 NPC 聊天）：
+        目标 NPC 必达且明确「你是在跟它说话」。二者只按 kind 区分事件类型与注册表 kind 字段。
         """
         if not isinstance(source_id, str) or not source_id.strip():
             raise ValueError("source_id must be a non-empty string")
         if kind not in ("player", "ai"):
             raise ValueError(f"kind must be 'player' or 'ai', got {kind!r}")
         if action == "speak":
-            if kind == "player":
-                self._player_speak(source_id, text, target_id)
-            else:
-                self.cmds.handle(f"{kind}.speak", {"text": text, "source_id": source_id})
+            self._player_speak(source_id, text, target_id, kind=kind)
         elif action == "move":
             if x is None or y is None:
                 raise ValueError("move requires x and y")
-            if kind == "player":
-                self._player_move(source_id, x, y)
-            else:
-                self.cmds.handle(f"{kind}.move", {"x": x, "y": y, "source_id": source_id})
+            self._player_move(source_id, x, y, kind=kind)
         else:
             raise ValueError(f"action must be 'speak' or 'move', got {action!r}")
 
-    def _player_move(self, source_id: str, x: Any, y: Any) -> None:
-        """把玩家落成世界实体（已存在则移动），并 emit player.move 事件。"""
+    def _player_move(self, source_id: str, x: Any, y: Any, kind: str = "player") -> None:
+        """把外部输入角色（player/ai）落成世界实体（已存在则移动），并 emit move 事件。
+
+        实体统一 "player:" 前缀（AI 化身视作另一位外部玩家）；kind 只进注册表与事件类型。
+        """
         fx, fy = float(x), float(y)
         # 先校验坐标：越界直接抛 ValueError，避免在 self.players 留下脏数据，
         # 保证 players 注册表与世界实体一致。
@@ -494,6 +491,7 @@ class TownRuntime:
 
         entry = dict(self.players.get(source_id, {}))
         entry["name"] = entry.get("name", source_id)
+        entry["kind"] = kind
         entry["x"] = fx
         entry["y"] = fy
         self.players[source_id] = entry
@@ -504,8 +502,9 @@ class TownRuntime:
         else:
             self.world.add_entity(entity_id, fx, fy)
 
+        move_type = EventType.PLAYER_MOVE if kind == "player" else EventType.AI_MOVE
         self.bus.emit(Event(
-            type=EventType.PLAYER_MOVE,
+            type=move_type,
             payload={"source_id": source_id, "x": fx, "y": fy},
             **self._ctx(),
         ))
@@ -564,8 +563,9 @@ class TownRuntime:
                 best, best_dist = agent, dist
         return best
 
-    def _player_speak(self, source_id: str, text: str | None, target_id: str | None = None) -> None:
-        """emit player.speak 事件，并把话语注入说话半径内每个 agent 的 heard。
+    def _player_speak(self, source_id: str, text: str | None, target_id: str | None = None,
+                      kind: str = "player") -> None:
+        """emit player.speak / ai.speak 事件，并把话语注入说话半径内每个 agent 的 heard。
 
         target_id 给出且是已知居民 → 定向发言：目标必达，措辞为 "said to you in {marker}"
         （命中 interaction.py 的「被点名必须回应」强提示），半径内其他居民只偷听
@@ -613,8 +613,9 @@ class TownRuntime:
                 # 广播式发言不产生关系（那只是公开喊话）。
                 bump_affinity(agent, source_id, +1.0, self.clock.tick, exchange=True)
 
+        speak_type = EventType.PLAYER_SPEAK if kind == "player" else EventType.AI_SPEAK
         self.bus.emit(Event(
-            type=EventType.PLAYER_SPEAK,
+            type=speak_type,
             payload={"source_id": source_id, "text": text, "target_id": target_id,
                      "conversation_id": conv_id},
             **self._ctx(),

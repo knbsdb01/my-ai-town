@@ -18,7 +18,7 @@ interface GameViewProps {
   selected: Selected | null
   /** 当前聊天对象（NPC id）：设置后角色自动走向该 NPC */
   chatTargetId: string | null
-  onSelect: (id: string, kind: 'agent' | 'player') => void
+  onSelect: (id: string, kind: 'agent' | 'player' | 'ai') => void
   onChatAgent: (id: string) => void
 }
 

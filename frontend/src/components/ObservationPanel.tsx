@@ -93,6 +93,7 @@ export function ObservationPanel({ selected }: ObservationPanelProps) {
   const [error, setError] = useState<string | null>(null)
   const selectedAgentId = selected?.kind === 'agent' ? selected.id : null
   const selectedPlayerId = selected?.kind === 'player' ? selected.id : null
+  const selectedAiId = selected?.kind === 'ai' ? selected.id : null
 
   useEffect(() => {
     let cancelled = false
@@ -155,6 +156,17 @@ export function ObservationPanel({ selected }: ObservationPanelProps) {
         <h2>观察面板 · 你</h2>
         <div className="obs-empty">
           这是你的玩家角色（{selectedPlayerId}）。点击居民查看其记忆流 / 反思 / 计划 / LLM 调用。
+        </div>
+      </section>
+    )
+  }
+
+  if (selectedAiId) {
+    return (
+      <section className="observation-panel">
+        <h2>观察面板 · AI 化身</h2>
+        <div className="obs-empty">
+          这是 AI 化身（{selectedAiId}）——外部 AI 以实体身份进入小镇，与居民一样会被听到、会被回应。
         </div>
       </section>
     )
