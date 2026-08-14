@@ -43,7 +43,8 @@
 - R12 游玩报告已落盘（data/reports/playtester-20260814T140000.json，评分 credibility 6 / emergence 7 / immersion 5 / baseline 4）。新增发现与主 agent 核实结论：
   - **采纳**：①时间刻度 1:1 太慢（提议 tick 推进 300s，一天≈288 tick）②Bob/Lucky 追逐死循环撞墙（同主 agent 分析）③direct_agent 一次性不持久（应写入高重要性记忆/plan）④Daily plan 幻觉（email/gym/bus stop 不存在，plan prompt 缺世界 schema）⑤记忆流膨胀（"moved toward X" 低价值观察应按 importance 降权/过滤）⑥conversation_id 恒 null（轻量方案：发言带 target/话题，完整会话分组后置）⑦weather 只存不用（应注入 perceive）。
   - **不采纳（误报）**：em-dash 乱码——主 agent 字节级核实 serve.jsonl 0 乱码行、468 行正常 em-dash；游玩 agent 看到的是 PowerShell GBK 控制台显示乱码，日志本身 UTF-8 干净。
-  - R12 开发批次：wave1=并发化 ✅（提交 e0a2aff，真实 LLM 实测每 tick 12.1s→2.6s）；wave2=Bob 锁死+direct_agent 持久化+记忆降权+天气感知 ✅（提交 9ed7afb，229 全绿）；wave3=时间刻度+plan 世界 schema 注入+当日计划接入决策 ✅（提交 87c0d7a，229 全绿）；测试 agent 补三波测试中 → 重启世界 → 游玩复测。
+  - R12 开发批次：wave1=并发化 ✅（提交 e0a2aff，真实 LLM 实测每 tick 12.1s→2.6s）；wave2=Bob 锁死+direct_agent 持久化+记忆降权+天气感知 ✅（提交 9ed7afb）；wave3=时间刻度+plan 世界 schema 注入+当日计划接入决策 ✅（提交 87c0d7a）；测试=主 agent 兜底 17 用例 ✅（246 全绿）。R12 复测（主 agent 日志实测）：plan 防幻觉生效（Pete 计划全用真实设施、0 幻觉词）、时间刻度生效（8 tick=40 游戏分钟）；但 Bob 死循环未根治——tick 7 起 move_away 为 LLM 自发（人设+prompt 引导），被 Lucky 追进墙角 (0,19) 零位移空转，Lucky 无放弃机制。复测游玩 agent 超时未入场，报告作废，以主 agent 日志实测为准。
+- R13（主 agent 直接实现，开发 agent 停滞 4 轮后接管）：追逐疲劳（连续 6 tick 追同目标→强制 idle + decide 事件 chase_fatigue/target 标记；3-5 tick prompt 提示；对方开口清零）+ 卡死检测（move_away 零位移 2 次→强制 idle + stuck_forced_idle 标记 + prompt 提示）+ 边界感知（感知注入小镇尺寸与边缘提示）。252 测试全绿（提交于 R13）。真实 LLM 实测：Bob 撞西墙零位移后 tick 11/14/17 强制 idle——永久 move_away 死循环已打破（此前 100% move_away）；Lucky tick 4 起停止追 Bob（转说话）。
 - R1 开发：邻近门控（SPEAK_DISTANCE/AVOID_RADIUS、move_away、apply_interaction_rules）。测试 agent 补 9 边界用例 → 73 测试全绿。
 - R1 游玩（第4轮 AI小镇游者）：邻近门控大体生效但两处 bug——
   1) HIGH：avoid 目标失效（规则只覆盖 idle，Bob 选 move toward 人群）。
