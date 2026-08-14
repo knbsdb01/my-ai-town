@@ -24,8 +24,12 @@ def _context(clock: Clock, agent: Agent) -> dict[str, Any]:
     }
 
 
-def _perceive_retrieve(agent: Agent, world: World, bus: EventBus, clock: Clock, k: int):
+def _perceive_retrieve(agent: Agent, world: World, bus: EventBus, clock: Clock, k: int, world_facts: dict | None = None):
     obs = agent.perceive(world)
+    # W2-5：天气注入感知——perceive 之后若 world_facts 含 weather，把天气追加进 obs，
+    # 使其进入 agent.perceive 事件 payload（可观测）并参与后续检索 query。
+    if world_facts and "weather" in world_facts:
+        obs.append(f"It is {world_facts['weather']} outside.")
     bus.emit(Event(
         type=EventType.AGENT_PERCEIVE,
         severity="debug",

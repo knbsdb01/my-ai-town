@@ -23,6 +23,9 @@ from .loop import _context, _perceive_retrieve
 SPEAK_DISTANCE = 3.5
 # 与感知半径一致：一感知到邻居即纳入斥力场，避免只躲最近邻、撞向次近邻或边界零位移（复测 HIGH #1）
 AVOID_RADIUS = PERCEIVE_RADIUS
+# 近距离阈值：最近邻居 ≤ AVOID_CLOSE 时无条件回避（覆盖一切动作）；介于 AVOID_CLOSE 与
+# AVOID_RADIUS 之间时仅把「走向人群」的 move 改写为 move_away，speak/idle 保留（W2-1）。
+AVOID_CLOSE = 2.0
 
 
 @dataclass
@@ -55,6 +58,10 @@ def build_action_prompt(agent: Agent, obs: list[str], memories) -> str:
     if agent.recent_speech:
         lines.append("You recently said (do NOT restate these; advance or change topic):")
         lines += [f"- {s}" for s in agent.recent_speech]
+    lines.append(
+        "If your last two lines were about the same topic, switch to a different one — "
+        "ask about the other person, mention something you just perceived, or act on your goal."
+    )
     lines.append(
         "Choose ONE action. Reply with JSON only, one of:\n"
         '  {"action":"move","target":"<agent_id>"}\n'
@@ -125,15 +132,26 @@ def move_away(agent: Agent, world: World, agents: list[Agent], step: float = 1.5
 
 
 def apply_interaction_rules(action: Action, agent: Agent, world: World, agents: list[Agent]) -> Action:
-    """目标感知 + 邻近门控：avoid 目标最高优先级回避；远距离喊话转移动。纯函数，不改状态。"""
-    # 规则 1（最高优先级）：avoid 目标 + 邻居在 AVOID_RADIUS 内 → 无条件回避，
-    # 覆盖 move/speak/idle 任意动作（回应 playtester 报告：avoid 却主动走向人群）。
-    if "avoid" in agent.plan.lower():
+    """目标感知 + 邻近门控：avoid 目标分层回避；远距离喊话转移动。纯函数，不改状态。"""
+    # 规则 1（最高优先级）：avoid 目标分层门控（回应 playtester 报告：avoid 却主动走向人群，
+    # 以及 36 tick 内被逼到墙角仍持续 move_away 的死锁）。
+    # - 最近邻居 ≤ AVOID_CLOSE：无条件 move_away（覆盖 move/speak/idle 任意动作）。
+    # - 最近邻居 ∈ (AVOID_CLOSE, AVOID_RADIUS]：仅当原动作是 move（走向人群）时改写为 move_away，
+    #   speak/idle 保留（允许远距离说话、允许歇脚）。
+    # - 连续 move_away ≥ 6 tick：疲惫效应，跳过本次强制，让 LLM 正常决策一次以打破死循环。
+    if "avoid" in agent.plan.lower() and agent.consecutive_move_away < 6:
         apos = world.position(agent.agent_id)
+        nearest: float | None = None
         for other in agents:
             if other.agent_id == agent.agent_id or not world.contains(other.agent_id):
                 continue
-            if apos.distance(world.position(other.agent_id)) <= AVOID_RADIUS:
+            d = apos.distance(world.position(other.agent_id))
+            if nearest is None or d < nearest:
+                nearest = d
+        if nearest is not None and nearest <= AVOID_RADIUS:
+            if nearest <= AVOID_CLOSE:
+                return Action(kind="move_away")
+            if action.kind == "move":
                 return Action(kind="move_away")
     if action.kind == "speak" and action.target and world.contains(action.target):
         apos = world.position(agent.agent_id)
@@ -153,6 +171,7 @@ def world_tick_interactive(
     budget: TokenBudget | None = None,
     move_step: float = 1.5,
     speak_radius: float = 6.0,
+    world_facts: dict | None = None,
 ) -> None:
     id2name = {a.agent_id: a.name for a in agents}
     # phase 1: 决策（结构化动作）
@@ -160,7 +179,7 @@ def world_tick_interactive(
     #     避免并发检索打分导致事件交错、破坏确定性（保序）。
     prepared = []
     for a in agents:
-        obs, scored = _perceive_retrieve(a, world, bus, clock, k)
+        obs, scored = _perceive_retrieve(a, world, bus, clock, k, world_facts)
         prepared.append((a, obs, scored))
 
     # 1b) 并发 decide：llm.chat + parse_action（agent 间并发、单 agent 内串行）。
@@ -206,6 +225,11 @@ def world_tick_interactive(
     # phase 2: 应用动作 + 记录言语
     utterances = []  # (speaker, target, text)
     for a, obs, scored, action, gated_from_speak, intent_text in gated:
+        # 疲惫效应计数：应用 move_away 后 +1，其他动作清零（W2-1 打破连续逃离死循环）。
+        if action.kind == "move_away":
+            a.consecutive_move_away += 1
+        else:
+            a.consecutive_move_away = 0
         decide_payload = {
             "decision": action.text or action.kind, "action_kind": action.kind,
             "target": action.target, "memories_used": [s.memory.description for s in scored],
@@ -217,11 +241,11 @@ def world_tick_interactive(
         if action.kind == "move" and action.target and world.contains(action.target):
             move_toward(a, action.target, world, move_step)
             bus.emit(Event(type=EventType.AGENT_ACT, payload={"action": f"move toward {action.target}", "kind": "move", "position": [a.x, a.y]}, **_context(clock, a)))
-            a.memory.add(Memory(description=f"{a.name} moved toward {action.target}.", created_tick=clock.tick, last_access_tick=clock.tick, importance=3.0))
+            a.memory.add(Memory(description=f"{a.name} moved toward {action.target}.", created_tick=clock.tick, last_access_tick=clock.tick, importance=1.0))
         elif action.kind == "move_away":
             move_away(a, world, agents, move_step)
             bus.emit(Event(type=EventType.AGENT_ACT, payload={"action": "move away", "kind": "move_away", "position": [a.x, a.y]}, **_context(clock, a)))
-            a.memory.add(Memory(description=f"{a.name} moved away from others.", created_tick=clock.tick, last_access_tick=clock.tick, importance=3.0))
+            a.memory.add(Memory(description=f"{a.name} moved away from others.", created_tick=clock.tick, last_access_tick=clock.tick, importance=1.0))
         elif action.kind == "speak":
             text = action.text
             bus.emit(Event(type=EventType.AGENT_SPEAK, conversation_id=None, payload={"speaker": a.name, "text": text}, **_context(clock, a)))

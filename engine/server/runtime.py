@@ -107,7 +107,8 @@ class TownRuntime:
                     ts_game=self.clock.ts_game,
                     payload={},
                 ))
-                run_phase3_tick(self.agents, self.world, self.bus, self.llm, self.clock, k=3)
+                run_phase3_tick(self.agents, self.world, self.bus, self.llm, self.clock, k=3,
+                                world_facts=self.town.facts)
             except Exception as e:  # noqa: BLE001 - tick 线程必须存活，异常记录后继续
                 self._emit_tick_error(e)
             # 用 wait 代替 sleep，stop() 可立即打断

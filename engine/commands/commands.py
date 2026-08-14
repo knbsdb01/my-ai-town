@@ -102,6 +102,15 @@ class CommandHandler:
     def _direct_agent(self, a: dict) -> None:
         agent = self.town.agents[a["agent_id"]]
         agent.directive = a["action"]
+        # W2-3：directive 一次性覆盖后，指令也应进入检索池影响后续决策——
+        # 追加一条高重要性 observation 记忆，使 direct_agent 不只生效 1 tick。
+        agent.memory.add(Memory(
+            description=f"{agent.name} was directly told by an unseen guide: {a['action']}",
+            created_tick=self.town.clock.tick,
+            last_access_tick=self.town.clock.tick,
+            importance=8.0,
+            memory_type="observation",
+        ))
         self._state_change({"directed": {"agent_id": a["agent_id"], "action": a["action"]}})
 
     def _set_world_state(self, a: dict) -> None:

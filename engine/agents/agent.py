@@ -26,6 +26,7 @@ class Agent:
     last_reflect_tick: int = 0
     heard: list[str] = field(default_factory=list)  # 本 tick 听到的他人话语
     recent_speech: list[str] = field(default_factory=list)  # 最近发言（反重复，最多 3 条）
+    consecutive_move_away: int = 0  # 连续 move_away 计数（疲惫效应：>=6 跳过 avoid 强制）
 
     def perceive(self, world: World, radius: float = PERCEIVE_RADIUS) -> list[str]:
         """感知：自身位置 + 邻近实体 + 本 tick 听到的他人话语（听一次后清空）。"""
