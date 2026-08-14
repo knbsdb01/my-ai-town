@@ -6,6 +6,7 @@ from typing import Any
 
 from engine.agents.needs import Needs
 from engine.agents.persona import build_persona_prompt
+from engine.agents.relations import Relation
 from engine.core.world import World
 from engine.llm.client import LLMResponse
 from engine.memory.memory import MemoryStream, ScoredMemory
@@ -54,6 +55,16 @@ class Agent:
     consecutive_same_target: int = 0  # 连续朝同一目标 move 的 tick 数
     chase_fatigue: bool = False  # 本 tick 被强制放弃追逐（一次性标记，decide 事件可归因）
     stuck_ticks: int = 0  # move_away 零位移连续计数（卡死检测：>=2 强制 idle）
+    # 生活行为（修复问题 1）：吃饭状态机 + 主动发言冷却 + 对话记录（修复问题 4 的载体）
+    eating: bool = False        # 正在吃饭
+    eat_start_tick: int = 0     # 本次吃饭开始 tick
+    eat_place: str = ""         # 当前吃饭地点（building id，空=未知/无）
+    last_speak_tick: int = -10**9  # 上次主动发言 tick（冷却用；响应他人发言不受限）
+    conversations: list[dict] = field(default_factory=list)  # 对话记录：{tick, kind, with, text}
+    # 关系系统（有向好感度）：relations[other_id] = 我对 other 的看法；未交互过则无条目（=不认识）。
+    relations: dict[str, Relation] = field(default_factory=dict)
+    # 我搭话后等待对方回复的登记：other_id -> 搭话 tick；超 REPLY_WINDOW 未回复 → 好感 -4。
+    addressed_waiting: dict[str, int] = field(default_factory=dict)
 
     def perceive(self, world: World, radius: float = PERCEIVE_RADIUS) -> list[str]:
         """感知：自身位置 + 小镇尺寸与边界提示 + 邻近实体 + 本 tick 听到的他人话语（听一次后清空）。"""

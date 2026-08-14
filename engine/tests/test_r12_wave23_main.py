@@ -146,15 +146,19 @@ def test_weather_injected_into_perception(tmp_path):
     llm = MockLLMClient(reply='{"action":"idle"}')
     run_phase3_tick([a], world, bus, llm, clock, world_facts={"weather": "rainy"})
     perceive = [e for e in iter_events(str(tmp_path / "e.jsonl")) if e.type == "agent.perceive"]
-    assert perceive and any("It is rainy outside." in o for o in perceive[0].payload["observations"])
+    obs = perceive[0].payload["observations"]
+    # zh agent：天气翻译为中文描述（环境感知增强）
+    assert perceive and any("外面的天气是下雨。" in o for o in obs)
+    # 时间始终注入感知（无 world_facts 也有）
+    assert any("现在是" in o for o in obs)
 
-    # 无 world_facts 时不注入
+    # 无 world_facts 时不注入天气
     bus2 = EventBus(JsonlWriter(str(tmp_path / "e2.jsonl")))
     clock2 = Clock()
     clock2.advance()
     run_phase3_tick([a], world, bus2, llm, clock2)
     perceive2 = [e for e in iter_events(str(tmp_path / "e2.jsonl")) if e.type == "agent.perceive"]
-    assert perceive2 and not any("outside." in o for o in perceive2[0].payload["observations"])
+    assert perceive2 and not any("天气" in o for o in perceive2[0].payload["observations"])
 
 
 # ---------- W3-1：时间刻度 ----------

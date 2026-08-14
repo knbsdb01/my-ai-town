@@ -26,18 +26,19 @@ def run_phase3_tick(
     k: int = 3,
     budget: TokenBudget | None = None,
     reflect_threshold: float = 20.0,
-    plan_every: int = 6,
+    plan_every: int = 288,  # 默认一天一次日计划（300s/tick 下 288 tick = 24 游戏小时）
     move_step: float = 1.5,
     speak_radius: float = 6.0,
     world_facts: dict | None = None,
     world_context: str = "",
     places: dict | None = None,
+    conversations: Any = None,  # ConversationRegistry | None（第 1 批对话状态机）
 ) -> None:
     # 1) 交互式 perceive→retrieve→decide→act（结构化动作 + 移动 + 言语传播）
     world_tick_interactive(
         agents, world, bus, llm, clock, k, budget,
         move_step=move_step, speak_radius=speak_radius, world_facts=world_facts,
-        places=places,
+        places=places, conversations=conversations,
     )
 
     # 2) 反思（阈值触发 + R15 冷却：两次反思间隔 ≥ 6 tick；R16 并发：agent 间并行，

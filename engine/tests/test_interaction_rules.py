@@ -1,4 +1,5 @@
 import math
+import threading
 
 import pytest
 
@@ -94,6 +95,35 @@ class ScriptedLLM:
     def chat(self, messages, **params):
         r = self.replies[self.i % len(self.replies)]
         self.i += 1
+        return LLMResponse(content=r, model="mock", total_tokens=10)
+
+
+class PromptRoutedLLM:
+    """并发 decide（R16 ThreadPoolExecutor）下的线程安全测试双。
+
+    ScriptedLLM 依赖「按调用顺序轮流取回复」，而 _decide 是 agent 间并发的：
+    两个线程同时取号会竞争错位（本次实测 a 12 次发言意图只剩 6 次入 recent_speech）。
+    改为按 prompt 内容（persona 首句 "You are A."）路由到各自回复队列，
+    结果与线程调度顺序无关。
+    """
+
+    def __init__(self, a_replies, b_replies):
+        self._lock = threading.Lock()
+        self._a = list(a_replies)
+        self._b = list(b_replies)
+        self._ai = 0
+        self._bi = 0
+
+    def chat(self, messages, **params):
+        content = messages[0]["content"]
+        with self._lock:
+            # persona 首句：中文「你是A。」或英文 "You are A."（按语言指令二选一）
+            if "You are A." in content or "你是A。" in content:
+                r = self._a[self._ai % len(self._a)]
+                self._ai += 1
+            else:
+                r = self._b[self._bi % len(self._b)]
+                self._bi += 1
         return LLMResponse(content=r, model="mock", total_tokens=10)
 
 
@@ -493,14 +523,13 @@ def test_gated_speak_recent_speech_capped_at_ten(tmp_path):
     world.add_entity(b.agent_id, b.x, b.y)
     clock = Clock()
     texts = ["speak-%02d" % i for i in range(12)]
-    replies = []
-    for t in texts:
-        replies.append('{"action":"speak","target":"b","text":"%s"}' % t)
-        replies.append('{"action":"idle"}')  # b 每 tick 空闲
+    a_replies = ['{"action":"speak","target":"b","text":"%s"}' % t for t in texts]
+    b_replies = ['{"action":"idle"}'] * 12  # b 每 tick 空闲
     path = str(tmp_path / "e.jsonl")
     with JsonlWriter(path) as w:
         bus = EventBus(w)
-        llm = ScriptedLLM(replies)
+        # 并发 decide 下按 prompt 内容路由（ScriptedLLM 的顺序取号在 ThreadPoolExecutor 中会错位）
+        llm = PromptRoutedLLM(a_replies, b_replies)
         for _ in range(12):
             clock.advance()
             world_tick_interactive([a, b], world, bus, llm, clock)

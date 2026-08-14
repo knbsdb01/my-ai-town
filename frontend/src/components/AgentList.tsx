@@ -1,13 +1,14 @@
 import type { AgentState } from '../api'
+import type { Selected } from '../App'
 import { bodyColorFor } from '../render/colors'
 
 interface AgentListProps {
   agents: AgentState[]
-  selectedAgentId: string | null
+  selected: Selected | null
   onSelectAgent: (id: string) => void
 }
 
-export function AgentList({ agents, selectedAgentId, onSelectAgent }: AgentListProps) {
+export function AgentList({ agents, selected, onSelectAgent }: AgentListProps) {
   return (
     <section className="agent-list">
       <h2>
@@ -18,7 +19,7 @@ export function AgentList({ agents, selectedAgentId, onSelectAgent }: AgentListP
         {agents.map((agent) => (
           <li
             key={agent.id}
-            className={agent.id === selectedAgentId ? 'agent selected' : 'agent'}
+            className={selected?.kind === 'agent' && agent.id === selected.id ? 'agent selected' : 'agent'}
             onClick={() => onSelectAgent(agent.id)}
           >
             <div className="agent-head">

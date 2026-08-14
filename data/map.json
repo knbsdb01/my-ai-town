@@ -18,20 +18,23 @@
     { "rect": [9.0, 0.0, 2.0, 20.0], "kind": "main" },
     { "rect": [0.0, 9.0, 20.0, 2.0], "kind": "main" }
   ],
-  "plaza": { "center": [10.0, 10.0], "radius": 3.2 },
+  "plaza": { "rect": [8.0, 8.0, 4.0, 4.0] },
+  "farms": [
+    { "rect": [10.0, 2.0, 5.0, 4.0] }
+  ],
   "ponds": [
     { "center": [3.8, 8.4], "radius": 1.2 }
   ],
   "buildings": [
-    { "id": "cafe", "name": "咖啡馆", "rect": [0.6, 0.6, 3.6, 2.8], "roof": "#c24f45", "wall": "#f4e3c1", "sign": "☕" },
-    { "id": "library", "name": "图书馆", "rect": [5.2, 0.8, 3.2, 2.6], "roof": "#5b7db1", "wall": "#eed9b2", "sign": "📚" },
-    { "id": "home_01", "name": "小屋", "rect": [13.4, 0.8, 3.4, 2.6], "roof": "#b5651d", "wall": "#f2d8ae", "sign": null },
-    { "id": "home_02", "name": "小屋", "rect": [16.2, 5.6, 3.2, 2.6], "roof": "#8f6b3f", "wall": "#f2d8ae", "sign": null },
-    { "id": "workshop", "name": "工坊", "rect": [16.0, 12.4, 3.4, 2.8], "roof": "#7f9c4e", "wall": "#e4e2c3", "sign": "🔨" },
-    { "id": "clinic", "name": "诊所", "rect": [1.0, 15.6, 3.4, 2.8], "roof": "#cfe3ec", "wall": "#f6f1e4", "sign": "✚" },
-    { "id": "home_03", "name": "小屋", "rect": [6.0, 16.6, 3.2, 2.6], "roof": "#a0522d", "wall": "#f2d8ae", "sign": null },
-    { "id": "home_04", "name": "小屋", "rect": [13.0, 16.6, 3.4, 2.6], "roof": "#c49a3f", "wall": "#f2d8ae", "sign": null },
-    { "id": "home_05", "name": "小屋", "rect": [16.8, 1.2, 3.0, 2.4], "roof": "#c49a3f", "wall": "#f2d8ae", "sign": null }
+    { "id": "cafe", "name": "咖啡馆", "rect": [0.6, 0.6, 3.6, 2.8], "roof": "#c24f45", "wall": "#f4e3c1", "sign": "☕", "style": "shop", "door": "s" },
+    { "id": "library", "name": "图书馆", "rect": [5.2, 0.8, 3.2, 2.6], "roof": "#5b7db1", "wall": "#eed9b2", "sign": "📚", "style": "flat", "door": "s" },
+    { "id": "home_01", "name": "拉奇的小屋", "rect": [13.4, 0.8, 3.4, 2.6], "roof": "#b5651d", "wall": "#f2d8ae", "sign": null, "style": "gable", "door": "s", "chimney": true, "balcony": true },
+    { "id": "home_02", "name": "鲍勃的小屋", "rect": [16.2, 5.6, 3.2, 2.6], "roof": "#8f6b3f", "wall": "#f2d8ae", "sign": null, "style": "gable", "door": "s", "chimney": false, "balcony": false },
+    { "id": "home_05", "name": "皮特的小屋", "rect": [16.8, 1.2, 3.0, 2.4], "roof": "#c49a3f", "wall": "#f2d8ae", "sign": null, "style": "gable", "door": "s", "chimney": true, "balcony": false },
+    { "id": "workshop", "name": "工坊", "rect": [16.0, 12.4, 3.4, 2.8], "roof": "#7f9c4e", "wall": "#e4e2c3", "sign": "🔨", "style": "flat", "door": "n" },
+    { "id": "clinic", "name": "诊所", "rect": [1.0, 15.6, 3.4, 2.8], "roof": "#cfe3ec", "wall": "#f6f1e4", "sign": "✚", "style": "shop", "door": "n" },
+    { "id": "home_03", "name": "斯特拉的小屋", "rect": [6.0, 16.6, 3.2, 2.6], "roof": "#a0522d", "wall": "#f2d8ae", "sign": null, "style": "gable", "door": "n", "chimney": false, "balcony": false },
+    { "id": "home_04", "name": "爱丽丝的小屋", "rect": [13.0, 16.6, 3.4, 2.6], "roof": "#c49a3f", "wall": "#f2d8ae", "sign": null, "style": "gable", "door": "n", "chimney": true, "balcony": true }
   ],
   "lamps": [
     { "id": "lamp_plaza_nw", "pos": [7.4, 7.4] },
@@ -54,8 +57,13 @@
     { "kind": "flower", "pos": [17.6, 4.4] },
     { "kind": "flower", "pos": [9.6, 17.4] },
     { "kind": "flower", "pos": [15.0, 15.4] },
+    { "kind": "flower", "pos": [5.4, 12.4] },
+    { "kind": "flower", "pos": [0.7, 14.6] },
+    { "kind": "flower", "pos": [4.6, 15.9] },
     { "kind": "well", "pos": [8.0, 13.2] },
-    { "kind": "bench", "pos": [12.0, 8.0] },
-    { "kind": "bench", "pos": [8.0, 12.0] }
+    { "kind": "fountain", "pos": [10.0, 10.0] },
+    { "kind": "bench", "pos": [11.9, 8.0] },
+    { "kind": "bench", "pos": [8.0, 11.9] },
+    { "kind": "bench", "pos": [11.9, 11.9] }
   ]
 }

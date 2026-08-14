@@ -6,6 +6,7 @@ import re
 import threading
 from typing import Any
 
+from engine.agents.conversation import ConversationRegistry
 from engine.agents.phase3 import run_phase3_tick
 from engine.commands.commands import CommandHandler
 from engine.core.event import Event
@@ -47,6 +48,7 @@ class TownRuntime:
         map_content: dict[str, Any] | None = None,
         world_context: str | None = None,
         content_path: str | None = None,
+        memory_store: Any | None = None,
     ) -> None:
         self.agents = list(agents)
         self.world = world
@@ -56,6 +58,8 @@ class TownRuntime:
         self.tick_interval = tick_interval
         # 内容文件路径（town.json）：update_agent 修改属性后原子写回；None（内置人设模式）则跳过持久化。
         self.content_path = content_path
+        # 每角色独立记忆存储（修复问题 4）：data/memories/<agent_id>.json；None 时不持久化。
+        self.memory_store = memory_store
         # 地图布景内容（纯展示层）：缺省回退空地图（世界尺寸取运行时世界）
         self.map_content = (
             map_content if map_content is not None
@@ -68,6 +72,12 @@ class TownRuntime:
 
         self.town = town if town is not None else self._build_town(world, clock, agents)
         self.cmds = cmds if cmds is not None else CommandHandler(self.town, bus)
+
+        # llm_override 缓存：神视角 set_llm_override 后按 mode 切换 LLM（修复：此前命令写字段但无人读取）。
+        self._override_llm_cache: dict[str, Any] = {}
+
+        # 对话状态机（第 1 批）：玩家与 NPC 的强交互闭环（invited→walking_over→participating）
+        self.conversations = ConversationRegistry()
 
         # 事件缓冲（供 SSE 回放）：每条事件追加为 dict
         self._events: collections.deque[dict[str, Any]] = collections.deque(maxlen=10000)
@@ -118,6 +128,10 @@ class TownRuntime:
 
     def _run(self) -> None:
         while not self._stop_event.is_set():
+            # 修复（暂停 bug）：暂停时跳过整拍——此前只冻结时钟显示，世界仍运转、LLM 仍在烧钱。
+            if self.clock.paused:
+                self._stop_event.wait(self.tick_interval)
+                continue
             try:
                 self.clock.advance()
                 self.bus.emit(Event(
@@ -127,14 +141,51 @@ class TownRuntime:
                     ts_game=self.clock.ts_game,
                     payload={},
                 ))
-                run_phase3_tick(self.agents, self.world, self.bus, self.llm, self.clock, k=3,
+                run_phase3_tick(self.agents, self.world, self.bus, self._active_llm(), self.clock, k=3,
                                 world_facts=self.town.facts,
                                 world_context=self.world_context or "",
-                                places=self.places)
+                                places=self.places,
+                                conversations=self.conversations)
+                # 每 tick 落盘每角色记忆/对话文件（修复问题 4）：原子写、失败不影响 tick 线程。
+                if self.memory_store is not None:
+                    try:
+                        self.memory_store.save_all(self.agents, tick=self.clock.tick)
+                    except Exception as e:  # noqa: BLE001
+                        self._emit_tick_error(e)
             except Exception as e:  # noqa: BLE001 - tick 线程必须存活，异常记录后继续
                 self._emit_tick_error(e)
-            # 用 wait 代替 sleep，stop() 可立即打断
-            self._stop_event.wait(self.tick_interval)
+            # 用 wait 代替 sleep，stop() 可立即打断。
+            self._stop_event.wait(self._wait_seconds())
+
+    def _wait_seconds(self) -> float:
+        """单拍墙钟间隔 = tick_interval / speed（修复：此前加速倍速不生效）。"""
+        return self.tick_interval / max(self.clock.speed, 1e-6)
+
+    def _active_llm(self) -> Any:
+        """按神视角 llm_override 选择本拍 LLM 客户端（修复：此前 set_llm_override 是 no-op）。
+
+        mode=None → 启动时选定的 self.llm；mode='mock' → 缓存的 Mock 客户端（决策恒 idle）；
+        未知 mode → 回退默认并 emit system.error（一次）。
+        """
+        mode = self.town.llm_override
+        if mode is None:
+            return self.llm
+        cached = self._override_llm_cache.get(str(mode))
+        if cached is not None:
+            return cached
+        if str(mode) == "mock":
+            from engine.llm.client import MockLLMClient
+            from engine.llm.logged import LoggedLLMClient
+
+            mock = LoggedLLMClient(
+                MockLLMClient(reply='{"action":"idle"}'), self.bus, model="mock"
+            )
+            self._override_llm_cache[str(mode)] = mock
+            return mock
+        self._emit_tick_error(
+            ValueError(f"unknown llm_override mode: {mode!r}; falling back to default LLM")
+        )
+        return self.llm
 
     def _emit_tick_error(self, error: Exception) -> None:
         """tick 内异常 → emit system.error，不退出 daemon 线程。"""
@@ -167,10 +218,22 @@ class TownRuntime:
                     "language": a.language,
                     "memory_count": len(a.memory.memories),
                     "energy": a.needs.energy,
+                    "satiety": a.needs.satiety,
+                    "stress": a.needs.stress,
                     "sleeping": a.sleeping,
+                    "eating": a.eating,
+                    "eat_place": a.eat_place,
                     "profession": a.profession,
                     "workplace": a.workplace,
                     "interests": list(a.interests),
+                    "relations": {
+                        other: {
+                            "affinity": round(rel.affinity, 1),
+                            "exchanges": rel.exchanges,
+                            "first_met_tick": rel.first_met_tick,
+                        }
+                        for other, rel in a.relations.items()
+                    },
                 }
                 for aid, a in self.town.agents.items()
             },
@@ -205,10 +268,25 @@ class TownRuntime:
                 "max_energy": agent.max_energy,
                 "home": agent.home,
                 "sleeping": agent.sleeping,
+                "eating": agent.eating,
+                "eat_place": agent.eat_place,
             },
             "profession": agent.profession,
             "workplace": agent.workplace,
             "interests": list(agent.interests),
+            # 关系系统：other_id -> {name, affinity, exchanges, first_met_tick}
+            # name 为对方居民名（玩家 id 原样展示）。
+            "relations": {
+                other: {
+                    "name": self.town.agents[other].name if other in self.town.agents else other,
+                    "affinity": round(rel.affinity, 1),
+                    "exchanges": rel.exchanges,
+                    "first_met_tick": rel.first_met_tick,
+                }
+                for other, rel in agent.relations.items()
+            },
+            # 补丁 C：活跃对话消息（前端「对话」卡片；无活跃对话为空列表）
+            "conversation_messages": self.conversations.messages_of(agent_id),
             "memories": [
                 {
                     "id": m.id,
@@ -281,9 +359,18 @@ class TownRuntime:
         if clear_memory:
             # 清空记忆及关联状态（定案：按新配置重新积累，避免新旧配置记忆混乱）
             agent.memory.memories.clear()
+            # 修复问题 4：同步删除该角色的持久化记忆文件，避免旧记忆在下次启动时复活
+            if self.memory_store is not None:
+                try:
+                    self.memory_store.delete(agent_id)
+                except OSError:
+                    pass
             agent.daily_goals.clear()
             agent.recent_speech.clear()
             agent.heard.clear()
+            # 关系系统：人设重置 → 关系归零（重新积累，保持「没交互过=不认识」语义）。
+            agent.relations.clear()
+            agent.addressed_waiting.clear()
             agent.last_reflect_tick = 0
             agent.directive = None
             agent.consecutive_move_away = 0
@@ -348,10 +435,12 @@ class TownRuntime:
         text: str | None = None,
         x: float | None = None,
         y: float | None = None,
+        target_id: str | None = None,
     ) -> None:
         """外部输入：kind in {player, ai}，action in {speak, move}。
 
         player.* 走「扮演角色闭环」：move 落成世界实体，speak 注入半径内 agent 的 heard；
+        可选 target_id 做定向发言（点 NPC 聊天）：目标 NPC 必达且明确「你是在跟它说话」。
         ai.* 复用 CommandHandler 已注册的处理器（纯事件）。
         """
         if not isinstance(source_id, str) or not source_id.strip():
@@ -360,7 +449,7 @@ class TownRuntime:
             raise ValueError(f"kind must be 'player' or 'ai', got {kind!r}")
         if action == "speak":
             if kind == "player":
-                self._player_speak(source_id, text)
+                self._player_speak(source_id, text, target_id)
             else:
                 self.cmds.handle(f"{kind}.speak", {"text": text, "source_id": source_id})
         elif action == "move":
@@ -399,30 +488,144 @@ class TownRuntime:
             **self._ctx(),
         ))
 
-    def _player_speak(self, source_id: str, text: str | None) -> None:
-        """emit player.speak 事件，并把话语注入说话半径内每个 agent 的 heard。"""
+    def _track_conversation(self, source_id: str, text: str | None, invitee: Any | None) -> str | None:
+        """对话状态机（第 1 批）：登记玩家发言。
+
+        - 玩家已有活跃对话 → 追加消息，返回对话 id；
+        - 无对话且 invitee 空闲 → 与 invitee 建对话（NPC 进入 invited→walking_over→
+          participating 义务闭环：conversation_tick 会强制它回应）；
+        - invitee 为 None 或已在别的对话 → 返回 None（纯广播，不建对话）。
+        """
+        if not text:
+            return None
+        conv = self.conversations.active_of(source_id)
+        if conv is not None:
+            conv.add_message(source_id, source_id, text, self.clock.tick)
+            return conv.id
+        if invitee is None:
+            return None
+        iid = getattr(invitee, "agent_id", invitee)
+        if self.conversations.active_of(iid) is not None:
+            return None  # 对方已在别的对话
+        conv = self.conversations.start(source_id, iid, self.clock.tick, creator_is_player=True)
+        conv.add_message(source_id, source_id, text, self.clock.tick)
         self.bus.emit(Event(
-            type=EventType.PLAYER_SPEAK,
-            payload={"source_id": source_id, "text": text},
+            type=EventType.AGENT_CONVERSATION,
+            payload={"status": "started", "conversation_id": conv.id,
+                     "members": [source_id, iid]},
             **self._ctx(),
         ))
-        # 语言标记注入 heard：让 agent 在感知层面明确玩家当前语言（F1 语言跟随）。
-        # zh 玩家 → "said in Chinese"，en 玩家 → "said in English"。
+        return conv.id
+
+    def _pick_conversation_partner(self, entry: dict[str, Any] | None) -> Any | None:
+        """挑选空闲居民作为玩家对话对象（补丁 A2/A3）。
+
+        - entry 为 None（玩家尚无位置）→ 第一个不睡觉、无活跃对话的居民；
+        - entry 有位置 → 说话半径内最近的不睡觉、无活跃对话居民。
+        """
+        player_pos = Position(entry["x"], entry["y"]) if entry is not None else None
+        best: Any = None
+        best_dist: float | None = None
+        for agent in self.town.agents.values():
+            if not self.world.contains(agent.agent_id):
+                continue
+            if getattr(agent, "sleeping", False):
+                continue
+            if self.conversations.active_of(agent.agent_id) is not None:
+                continue
+            if player_pos is None:
+                return agent  # 无位置：第一个空闲居民即可
+            dist = player_pos.distance(self.world.position(agent.agent_id))
+            if dist > PLAYER_SPEAK_RADIUS:
+                continue
+            if best_dist is None or dist < best_dist:
+                best, best_dist = agent, dist
+        return best
+
+    def _player_speak(self, source_id: str, text: str | None, target_id: str | None = None) -> None:
+        """emit player.speak 事件，并把话语注入说话半径内每个 agent 的 heard。
+
+        target_id 给出且是已知居民 → 定向发言：目标必达，措辞为 "said to you in {marker}"
+        （命中 interaction.py 的「被点名必须回应」强提示），半径内其他居民只偷听
+        （无回应义务）；目标未知或未给出 → 维持原广播/半径行为。
+
+        游玩 agent 反馈：玩家话语还应写入 NPC 的持久记忆（addressed），
+        否则「被玩家搭话」这件事在检索池里无痕迹，重启/反思后即丢失。
+        """
+        from engine.agents.relations import bump_affinity
+        from engine.memory.memory import Memory
+
         lang = _detect_language(text)
         marker = "Chinese" if lang == "zh" else "English"
-        utterance = f"{source_id} said in {marker}: {text!r}"
         entry = self.players.get(source_id)
+        target = self.town.agents.get(target_id or "")
+
+        # 补丁 A1：emit 前登记/创建对话——玩家已有活跃对话则追加消息；
+        # 点名空闲居民则新建对话（该居民进入 invited→walking_over→participating 义务闭环）。
+        conv_id = self._track_conversation(source_id, text, target)
+        # 补丁 A2/A3：未点名（点名对象忙时同样兜底）自动挑选空闲居民建对话，
+        # 保证「玩家说话必有居民回应」的运行时闭环：无位置→第一个空闲居民；
+        # 有位置→说话半径内最近的空闲居民。
+        if conv_id is None and target is None:
+            partner = self._pick_conversation_partner(entry)
+            if partner is not None:
+                conv_id = self._track_conversation(source_id, text, partner)
+
+        def _deliver(agent: Any, addressed: bool, direct: bool, utterance: str) -> None:
+            agent.heard.append(utterance)
+            agent.memory.add(Memory(
+                description=(f"{source_id} said to me: {text!r}" if addressed
+                             else f"I overheard {source_id} say: {text!r}"),
+                created_tick=self.clock.tick,
+                last_access_tick=self.clock.tick,
+                importance=6.0 if addressed else 2.5,
+                metadata={"addressed": addressed, "speaker": "player:" + source_id, "text": text},
+            ))
+            agent.conversations.append({"tick": self.clock.tick,
+                                        "kind": "addressed" if addressed else "overheard",
+                                        "with": "player:" + source_id, "text": text})
+            while len(agent.conversations) > 50:
+                agent.conversations.pop(0)
+            if addressed and direct:
+                # 关系系统：NPC 对玩家的单向好感随定向聊天缓慢上升（+1/次）；
+                # 广播式发言不产生关系（那只是公开喊话）。
+                bump_affinity(agent, source_id, +1.0, self.clock.tick, exchange=True)
+
+        self.bus.emit(Event(
+            type=EventType.PLAYER_SPEAK,
+            payload={"source_id": source_id, "text": text, "target_id": target_id,
+                     "conversation_id": conv_id},
+            **self._ctx(),
+        ))
+
+        # 定向发言：目标必达（无论距离），措辞 "said to you in {marker}" 命中「被点名必须回应」；
+        # 有位置时半径内其他居民只偷听（"I overheard ..." 无回应义务、不产生关系）。
+        if target is not None:
+            _deliver(target, addressed=True, direct=True,
+                     utterance=f"{source_id} said to you in {marker}: {text!r}")
+            if entry is not None:
+                player_pos = Position(entry["x"], entry["y"])
+                for agent in self.town.agents.values():
+                    if agent.agent_id == target.agent_id or not self.world.contains(agent.agent_id):
+                        continue
+                    if player_pos.distance(self.world.position(agent.agent_id)) <= PLAYER_SPEAK_RADIUS:
+                        _deliver(agent, addressed=False, direct=False,
+                                 utterance=f"I overheard {source_id} said to {target.name}: {text!r}")
+            return
+
         if entry is None:
             # 玩家尚无位置：广播到全体（保证 NPC 至少能感知到玩家发言）
             for agent in self.town.agents.values():
-                agent.heard.append(utterance)
+                _deliver(agent, addressed=True, direct=False,
+                         utterance=f"{source_id} said in {marker}: {text!r}")
             return
         player_pos = Position(entry["x"], entry["y"])
         for agent in self.town.agents.values():
             if not self.world.contains(agent.agent_id):
                 continue
             if player_pos.distance(self.world.position(agent.agent_id)) <= PLAYER_SPEAK_RADIUS:
-                agent.heard.append(utterance)
+                _deliver(agent, addressed=True, direct=False,
+                         utterance=f"{source_id} said in {marker}: {text!r}")
 
     def recent_events(self) -> list[dict[str, Any]]:
         """返回缓冲里的最近事件 dict 列表。"""

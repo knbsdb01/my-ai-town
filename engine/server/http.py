@@ -238,6 +238,7 @@ class TownHTTPHandler(BaseHTTPRequestHandler):
                     text=body.get("text"),
                     x=body.get("x"),
                     y=body.get("y"),
+                    target_id=body.get("target_id"),
                 )
                 self._send_json({"ok": True})
             else:

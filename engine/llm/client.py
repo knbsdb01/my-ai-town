@@ -73,12 +73,8 @@ class OpenAICompatibleClient:
             method="POST",
         )
         start = time.perf_counter()
-        try:
-            with urllib.request.urlopen(req, timeout=120) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-        except urllib.error.HTTPError as e:
-            detail = e.read().decode("utf-8", "replace")
-            raise RuntimeError(f"LLM HTTP {e.code}: {detail}") from e
+        with self._open_with_backoff(req) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
 
         latency = (time.perf_counter() - start) * 1000
         usage = data.get("usage") or {}
@@ -92,6 +88,31 @@ class OpenAICompatibleClient:
             latency_ms=latency,
             raw=data,
         )
+
+    def _open_with_backoff(self, req: urllib.request.Request, max_retries: int = 3,
+                           base_delay: float = 0.5) -> Any:
+        """指数退避重试（照搬 ai-town retryWithBackoff 语义）。
+
+        - 429 / 5xx：服务端过载/暂障 → 重试（0.5s → 1s → 2s，封顶 8s）；
+        - 网络错误 / 超时（URLError/OSError）：同样重试；
+        - 4xx（除 429）：请求本身有问题，立即失败不重试。
+        最多 max_retries 次重试（共 max_retries+1 次尝试），重试耗尽抛 RuntimeError。
+        """
+        delay = base_delay
+        for attempt in range(max_retries + 1):
+            try:
+                return urllib.request.urlopen(req, timeout=120)
+            except urllib.error.HTTPError as e:
+                detail = e.read().decode("utf-8", "replace")
+                retryable = e.code in (429, 500, 502, 503, 504)
+                if not retryable or attempt >= max_retries:
+                    raise RuntimeError(f"LLM HTTP {e.code}: {detail}") from e
+            except (urllib.error.URLError, TimeoutError, OSError) as e:
+                if attempt >= max_retries:
+                    raise RuntimeError(f"LLM 网络错误（重试 {max_retries} 次后放弃）：{e}") from e
+            time.sleep(delay)
+            delay = min(delay * 2, 8.0)
+        raise RuntimeError("LLM 重试耗尽")  # 理论上不可达（循环内必 raise）
 
     def embed(self, text: str) -> list[float]:
         # DeepSeek 无公开 embedding 端点；Phase 1 的 relevance 用词法回退，故此处不支持。

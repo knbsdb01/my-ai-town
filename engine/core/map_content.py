@@ -9,11 +9,14 @@
     world      {"width": int, "height": int}      地图声明的世界尺寸
     palette    可选配色覆盖（#RRGGBB 字符串）
     roads      [{"rect": [x, y, w, h], "kind"?: str}]
-    plaza      {"center": [x, y], "radius": float} | null
+    plaza      {"rect": [x, y, w, h]} | null（网格对齐铺装；旧式 center/radius 自动换算）
+    farms      [{"rect": [x, y, w, h]}]（农田，前端画耕地+作物+栅栏）
     ponds      [{"center": [x, y], "radius": float}]
-    buildings  [{"id", "name"?, "rect", "roof"?, "wall"?, "sign"?}]
+    buildings  [{"id", "name"?, "rect", "roof"?, "wall"?, "sign"?,
+                 "style"?: gable|flat|shop, "door"?: s|n, "chimney"?: bool,
+                 "balcony"?: bool, "path"?: bool}]
     lamps      [{"id", "pos": [x, y]}]
-    decor      [{"kind": "tree|flower|well|bench", "pos": [x, y]}]
+    decor      [{"kind": "tree|flower|well|bench|fountain", "pos": [x, y]}]
 
 行为：
   - 文件缺失 / None → 回退空地图（world 尺寸取调用方期望值）
@@ -40,7 +43,9 @@ DEFAULT_PALETTE: dict[str, str] = {
     "water_edge": "#5f9cc4",
 }
 
-DECOR_KINDS = {"tree", "flower", "well", "bench"}
+DECOR_KINDS = {"tree", "flower", "well", "bench", "fountain"}
+BUILDING_STYLES = {"gable", "flat", "shop"}
+DOOR_SIDES = {"s", "n"}
 
 _HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 
@@ -52,6 +57,7 @@ def _fallback(width: int, height: int) -> dict[str, Any]:
         "palette": dict(DEFAULT_PALETTE),
         "roads": [],
         "plaza": None,
+        "farms": [],
         "ponds": [],
         "buildings": [],
         "lamps": [],
@@ -84,6 +90,24 @@ def _pos(value: Any, mw: int, mh: int) -> list[float]:
     if x < 0 or y < 0 or x > mw or y > mh:
         raise ValueError(f"地图 pos 越界：{value!r}（地图世界 {mw}x{mh}）")
     return [x, y]
+
+
+def _plaza(value: Any, mw: int, mh: int) -> dict[str, Any]:
+    """plaza 规范化为矩形 {rect:[x,y,w,h]}。
+
+    支持两种写法：{"rect": [...]}（推荐，网格对齐无锯齿边）或旧式
+    {"center": [...], "radius": r}（自动换算成内接正方形，保持向后兼容）。
+    """
+    if not isinstance(value, dict):
+        raise ValueError(f"地图字段 plaza 必须是对象：{value!r}")
+    if "rect" in value:
+        return {"rect": _rect(value.get("rect"), mw, mh)}
+    center = _pos(value.get("center"), mw, mh)
+    radius = value.get("radius")
+    if isinstance(radius, bool) or not isinstance(radius, (int, float)) or radius <= 0:
+        raise ValueError(f"地图字段 plaza.radius 必须为正数：{radius!r}")
+    r = float(radius)
+    return {"rect": [center[0] - r, center[1] - r, r * 2, r * 2]}
 
 
 def _center_radius(value: Any, field: str, mw: int, mh: int) -> dict[str, Any]:
@@ -156,7 +180,12 @@ def load_map(path: str | None, width: int = 20, height: int = 20) -> dict[str, A
         ]
 
         plaza_raw = data.get("plaza")
-        plaza = _center_radius(plaza_raw, "plaza", mw, mh) if plaza_raw is not None else None
+        plaza = _plaza(plaza_raw, mw, mh) if plaza_raw is not None else None
+
+        farms = [
+            {"rect": _rect(f.get("rect"), mw, mh)}
+            for f in data.get("farms", [])
+        ]
 
         ponds = [
             _center_radius(p, "ponds", mw, mh)
@@ -174,6 +203,24 @@ def load_map(path: str | None, width: int = 20, height: int = 20) -> dict[str, A
             if bid in seen_ids:
                 raise ValueError(f"地图 building id 重复：{bid!r}")
             seen_ids.add(bid)
+            style = b.get("style") or "gable"
+            if style not in BUILDING_STYLES:
+                raise ValueError(
+                    f"地图 building {bid} 的 style 不支持：{style!r}"
+                    f"（可选 {sorted(BUILDING_STYLES)}）"
+                )
+            door = b.get("door") or "s"
+            if door not in DOOR_SIDES:
+                raise ValueError(
+                    f"地图 building {bid} 的 door 不支持：{door!r}（可选 {sorted(DOOR_SIDES)}）"
+                )
+            chimney_raw = b.get("chimney")
+            if chimney_raw is not None and not isinstance(chimney_raw, bool):
+                raise ValueError(f"地图 building {bid} 的 chimney 必须是布尔：{chimney_raw!r}")
+            if not isinstance(b.get("balcony", False), bool):
+                raise ValueError(f"地图 building {bid} 的 balcony 必须是布尔：{b.get('balcony')!r}")
+            if b.get("path") is not None and not isinstance(b.get("path"), bool):
+                raise ValueError(f"地图 building {bid} 的 path 必须是布尔：{b.get('path')!r}")
             buildings.append({
                 "id": bid,
                 "name": b.get("name") if isinstance(b.get("name"), str) and b["name"].strip() else bid,
@@ -181,6 +228,11 @@ def load_map(path: str | None, width: int = 20, height: int = 20) -> dict[str, A
                 "roof": _hex_or(b.get("roof"), f"buildings.{bid}.roof", "#c96a4a"),
                 "wall": _hex_or(b.get("wall"), f"buildings.{bid}.wall", "#f4e3c1"),
                 "sign": b.get("sign") if isinstance(b.get("sign"), str) else None,
+                "style": style,
+                "door": door,
+                "chimney": chimney_raw,
+                "balcony": bool(b.get("balcony", False)),
+                "path": True if b.get("path") is None else bool(b.get("path")),
             })
 
         lamps: list[dict[str, Any]] = []
@@ -215,6 +267,7 @@ def load_map(path: str | None, width: int = 20, height: int = 20) -> dict[str, A
         "palette": palette,
         "roads": roads,
         "plaza": plaza,
+        "farms": farms,
         "ponds": ponds,
         "buildings": buildings,
         "lamps": lamps,

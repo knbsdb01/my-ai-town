@@ -77,14 +77,26 @@ def plan_daily(agent: Agent, llm: Any, bus: EventBus, clock, world_context: str 
     goals = _parse_goals(resp.content)
 
     agent.daily_goals = goals
-    agent.memory.add(Memory(
-        description="Daily plan: " + "; ".join(goals),
-        created_tick=clock.tick,
-        last_access_tick=clock.tick,
-        importance=6.0,
-        memory_type="plan",
-        metadata={"goals": goals, "raw": resp.content},
-    ))
+    # 游玩 agent 反馈修复：短时间内重复计划只更新不新增记忆——
+    # 防止高频触发把记忆流塞满 plan（把具体事件 observation 挤掉）。
+    recent_plan = next(
+        (m for m in agent.memory.memories
+         if m.memory_type == "plan" and clock.tick - m.created_tick <= 12),
+        None,
+    )
+    if recent_plan is not None:
+        recent_plan.description = "Daily plan: " + "; ".join(goals)
+        recent_plan.created_tick = clock.tick
+        recent_plan.metadata = {"goals": goals, "raw": resp.content}
+    else:
+        agent.memory.add(Memory(
+            description="Daily plan: " + "; ".join(goals),
+            created_tick=clock.tick,
+            last_access_tick=clock.tick,
+            importance=6.0,
+            memory_type="plan",
+            metadata={"goals": goals, "raw": resp.content},
+        ))
     bus.emit(Event(type=EventType.AGENT_PLAN, agent_id=agent.agent_id,
                    tick=clock.tick, game_seconds=clock.game_seconds, ts_game=clock.ts_game,
                    payload={"goals": goals, "day": clock.ts_game.split(" ")[1] if " " in clock.ts_game else clock.ts_game}))

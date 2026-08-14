@@ -63,6 +63,7 @@ def build_serve_args(args: argparse.Namespace) -> SimpleNamespace:
         host=args.host,
         port=args.port,
         static_dir=args.static_dir,
+        memories_dir=getattr(args, "memories_dir", None) or os.environ.get("TOWN_MEMORIES_DIR", "data/memories"),
     )
 
 
@@ -102,6 +103,8 @@ def main(argv: list[str] | None = None) -> int:
                         default=float(os.environ.get("TOWN_TICK_DURATION", "300.0")),
                         help="每 tick 推进的游戏秒数（默认 300，即一天 ≈ 288 tick）")
     parser.add_argument("--rotate-threshold", type=int, default=DEFAULT_ROTATE_THRESHOLD)
+    parser.add_argument("--memories-dir", default=os.environ.get("TOWN_MEMORIES_DIR", "data/memories"),
+                        help="每角色记忆/对话文件目录（传空串禁用持久化）")
     args = parser.parse_args(argv)
 
     # 读 .env → 环境变量（不覆盖已存在项）

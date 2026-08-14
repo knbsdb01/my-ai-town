@@ -5,7 +5,7 @@ import json
 import math
 import re
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from engine.core.clock import Clock
@@ -17,9 +17,24 @@ from engine.llm.budget import TokenBudget
 from engine.memory.memory import Memory, lexical_relevance
 
 from .agent import Agent, PERCEIVE_RADIUS
+from .conversation import (
+    CONVERSATION_DISTANCE,
+    INVITE_TIMEOUT_TICKS,
+    Conversation,
+    ConversationRegistry,
+    generate_reply,
+    player_entity_id,
+)
 from .loop import _context, _perceive_retrieve
 from .needs import apply_passive_decay, body_state_text
 from .persona import build_persona_prompt
+from .relations import (
+    REPLY_WINDOW,
+    bump_affinity,
+    contains_rude_word,
+    ensure_relation,
+    relation_context_lines,
+)
 
 
 # 目标感知 + 邻近门控：说话距离与回避半径（回应 playtester 报告"隔空喊话/目标-行为矛盾"）
@@ -30,12 +45,24 @@ AVOID_RADIUS = PERCEIVE_RADIUS
 # AVOID_RADIUS 之间时仅把「走向人群」的 move 改写为 move_away，speak/idle 保留（W2-1）。
 AVOID_CLOSE = 2.0
 
+# 生活行为（修复问题 1：NPC 除了对话还要吃饭/睡觉/工作/娱乐/休息）
+EAT_SATIETY_LOW = 35.0       # 饱腹低于此值 → 去找吃的
+EAT_SATIETY_FULL = 85.0      # 吃到此值停
+EAT_SATIETY_PER_TICK = 12.0  # 每 tick 吃饭恢复的饱腹
+EATING_TICKS_PER_MEAL = 6    # 一顿饭持续 tick（≈ 30 游戏分钟）
+EAT_PLACE_DISTANCE = 0.8     # 距吃饭地点 < 此值视为已到
+STRESS_LEISURE = 70.0        # 压力高于此值 → 去兴趣地点放松
+AT_PLACE_DISTANCE = 0.8      # 距娱乐地点 < 此值视为已到
+SPEAK_COOLDOWN_TICKS = 6     # 主动发言冷却（tick）；被点名/被玩家搭话的回应不受限
+
 
 @dataclass
 class Action:
-    kind: str  # move | move_away | speak | idle
+    kind: str  # move | move_away | speak | idle | eat | go_place | move_place
     target: str | None = None
     text: str = ""
+    targets: list[str] = field(default_factory=list)  # speak 的指定对象列表（1 或 多个）
+    forced_reply: bool = False  # 对话状态机强制回应（豁免逐字重复拦截，防止重试死循环）
 
 
 # 兜底提取 speak 台词的宽松正则：兼容 "text" 与 "utterance" 键，
@@ -44,6 +71,18 @@ _TEXT_EXTRACT_RE = re.compile(r'"(?:text|utterance)"\s*:\s*"((?:[^"\\]|\\.)*)"')
 
 # CJK 字符区间：输出语言校验用（玩家说英文但 agent 输出中文 → 触发重试）。
 _CJK = re.compile(r"[\u4e00-\u9fff]")
+
+
+def _is_player_utterance(o: str) -> bool:
+    """obs 条目是否为玩家发言：兼容两种格式。
+
+    - 广播式：`player-1 said in Chinese: '...'`
+    - 定向式（点 NPC 聊天）：`p1 said to you in Chinese: '...'`
+    agent 间言语（`拉奇 said to you: ...` / `I overheard 拉奇 said ...`）从不含
+    "said in" / "said to you in" 标记，天然不命中。
+    """
+    s = str(o)
+    return "said in" in s or "said to you in" in s
 
 
 def _player_spoke_english(agent: Agent, obs: list[str] | None = None) -> bool:
@@ -58,7 +97,11 @@ def _player_spoke_english(agent: Agent, obs: list[str] | None = None) -> bool:
     for o in obs or []:
         if o.startswith("I heard: "):
             entries.append(o[len("I heard: "):])
-    return any(h.startswith("player") and "said in English:" in h for h in entries)
+    return any(
+        (h.startswith("player") and "said in English:" in h)
+        or "said to you in English:" in h
+        for h in entries
+    )
 
 
 # 睡觉「在家」判定距离：距 home 建筑 rect 中心 ≤ 2.0 视为在家。
@@ -133,6 +176,83 @@ def sleep_cycle(agent: Agent, world: World, clock: Clock, places: dict | None = 
     return None
 
 
+def pick_eat_place(agent: Agent, places: dict | None) -> str | None:
+    """吃饭地点：优先自己家，其次咖啡馆/广场；places 缺失返回 None（交给 LLM）。"""
+    if not places:
+        return None
+    if agent.home and agent.home in places:
+        return agent.home
+    for pid in ("cafe", "plaza"):
+        if pid in places:
+            return pid
+    return None
+
+
+def pick_leisure_place(agent: Agent, places: dict | None) -> str | None:
+    """娱乐/休息地点：兴趣命中的地点优先，否则广场。"""
+    if not places:
+        return None
+    ordered, matched = _interests_places(agent, places)
+    if matched:
+        return ordered[0]  # ordered 把兴趣命中的地点排最前（保序）
+    if "plaza" in places:
+        return "plaza"
+    return None
+
+
+def lifecycle_forced_action(agent: Agent, world: World, clock: Clock,
+                            places: dict | None = None) -> Action | None:
+    """生活行为调度器（修复问题 1：NPC 有吃饭/睡觉/工作/娱乐/休息的生活，不只对话）。
+
+    确定性状态机，在 LLM 决策之前运行；返回强制动作或 None（交给 LLM 自由决策）。
+    优先级：吃饭 > 工作到岗 > 娱乐/休息（睡眠状态机 sleep_cycle 在调用方更高优先级）。
+    - 吃饭：satiety 低 → 去吃饭地点（家/咖啡馆/广场）→ 原地吃 EATING_TICKS_PER_MEAL tick 恢复饱腹。
+    - 工作：工作时段（8-11/14-17 点）且有职业未到岗 → 强制 go_place 上班（LLM 不再靠 24 tick 兜底）。
+    - 娱乐：傍晚（17-19 点）或压力高 → 去兴趣地点/广场放松。
+    """
+    if agent.sleeping:
+        return None
+    hour = int(clock.game_seconds % 86400) // 3600
+
+    # 1) 吃饭状态机
+    if agent.eating:
+        if (clock.tick - agent.eat_start_tick >= EATING_TICKS_PER_MEAL
+                or agent.needs.satiety >= EAT_SATIETY_FULL):
+            agent.eating = False
+            agent.eat_place = ""
+            return None
+        return Action(kind="eat")
+    if agent.needs.satiety <= EAT_SATIETY_LOW:
+        pid = pick_eat_place(agent, places)
+        if pid:
+            p = places[pid]
+            if math.hypot(agent.x - p.x, agent.y - p.y) >= EAT_PLACE_DISTANCE:
+                return Action(kind="go_place", target=pid)
+            agent.eating = True
+            agent.eat_start_tick = clock.tick
+            agent.eat_place = pid
+            return Action(kind="eat")
+
+    # 2) 工作到岗（work_forced 模式由原兜底负责，此处不重复接管）
+    if (agent.profession and agent.workplace and not agent.work_forced
+            and places and agent.workplace in places):
+        if hour in (8, 9, 10) or hour in (14, 15, 16):
+            wp = places[agent.workplace]
+            if math.hypot(agent.x - wp.x, agent.y - wp.y) >= AT_WORK_DISTANCE:
+                return Action(kind="go_place", target=agent.workplace)
+
+    # 3) 娱乐/休息
+    if agent.interests and places:
+        if hour in (17, 18) or agent.needs.stress >= STRESS_LEISURE:
+            pid = pick_leisure_place(agent, places)
+            if pid:
+                p = places[pid]
+                if math.hypot(agent.x - p.x, agent.y - p.y) >= AT_PLACE_DISTANCE:
+                    return Action(kind="go_place", target=pid)
+
+    return None
+
+
 def move_toward_place(agent: Agent, place_id: str, places: dict, world: World, step: float = 1.5) -> bool:
     """向地点坐标移动一步；返回是否已到达（距离 < 0.8 视为到达）。
 
@@ -152,6 +272,18 @@ def move_toward_place(agent: Agent, place_id: str, places: dict, world: World, s
     return False
 
 
+# 多对象分隔符（修复问题 2）：target 支持逗号/顿号/分号/空格分隔的多个 agent id。
+_TARGET_SPLIT_RE = re.compile(r"[,，、;；\s]+")
+
+
+def _split_targets(target: Any) -> list[str]:
+    """把 target 解析为对象 id 列表（单个 id 返回单元素列表；空/None 返回空列表）。"""
+    if target is None:
+        return []
+    parts = [t for t in _TARGET_SPLIT_RE.split(str(target).strip()) if t]
+    return parts
+
+
 def parse_action(raw: str) -> Action:
     raw = raw.strip()
     try:
@@ -160,7 +292,10 @@ def parse_action(raw: str) -> Action:
             d = json.loads(raw[start:end])
             kind = d.get("action", "idle")
             target = d.get("target") or d.get("place")  # go_place 兼容 place/target 键（阶段 C）
-            return Action(kind=kind, target=target, text=d.get("text") or d.get("utterance") or "")
+            targets = d.get("targets")
+            targets = [str(t) for t in targets] if isinstance(targets, list) else _split_targets(target)
+            return Action(kind=kind, target=target, text=d.get("text") or d.get("utterance") or "",
+                          targets=targets)
     except Exception:
         pass
     # 兜底（F5）：LLM 偶发输出 JSON 不合法（如 text 内含未转义引号）导致整窗口解析失败。
@@ -182,7 +317,9 @@ def _place_name(places: dict | None, place_id: str) -> str:
 
 def build_action_prompt(agent: Agent, obs: list[str], memories,
                         game_seconds: float | None = None,
-                        places: dict | None = None) -> str:
+                        places: dict | None = None,
+                        name2id: dict[str, str] | None = None,
+                        tick: int = 0) -> str:
     # F1 二次修复：本 tick 玩家说英文 → 行为指令区整段切换为英文版（强指令 + 示例）。
     player_english = _player_spoke_english(agent, obs)
     lines = [build_persona_prompt(agent), "身体：" + body_state_text(agent.needs),
@@ -218,6 +355,40 @@ def build_action_prompt(agent: Agent, obs: list[str], memories,
                 lines.append("现在是白天的工作时段。")
         elif hour in (12, 13):
             lines.append("中午了，可以午休或吃午饭。")
+    # 生活节律（修复问题 1）：明确非社交时段的默认姿态——忙于自己的生活，
+    # 不要为了说话而说话；只有确有要事或有人搭话时才开口。
+    # 修复：玩家搭话（"player-1 said in Chinese: ..."）同样视为点名，命中强提示分支。
+    addressed_me = any(
+        "said to you:" in str(o) or _is_player_utterance(o)
+        for o in obs
+    )
+    overheard_only = any("I overheard" in str(o) for o in obs)
+    if addressed_me:
+        lines.append(
+            "Someone just addressed you directly ('said to you'). "
+            "You should reply to that person this turn — target them in your answer."
+        )
+    elif overheard_only:
+        lines.append(
+            "You overheard other people talking, but they were not speaking to you. "
+            "You do NOT need to respond; just go about your own life."
+        )
+    lines.append(
+        "People here have their own lives (eating, working, resting, hobbies). "
+        "Do not chat for the sake of chatting — speak only when you have something "
+        "specific to say to someone, or when someone speaks to you."
+    )
+    # 关系系统：把本 tick 有接触的人的关系状态注入决策（不认识/冷淡/厌恶/朋友），
+    # 让人际表现更真实——不熟的人保持距离、讨厌的人可以不理或态度差。
+    relation_lines = relation_context_lines(agent, obs, name2id, tick)
+    if relation_lines:
+        lines.append("你与他人的关系：")
+        lines += relation_lines
+    # 反 AI 味：像真人一样说话，而不是客服机器人。
+    lines.append(
+        "像真人一样说话：口语化、有真实语气和情绪，允许迟疑、简短、跑题甚至不回应；"
+        "不要客服腔，不要每句都完整礼貌地客套。"
+    )
     if agent.daily_goals:
         lines.append("Today's plan: " + " ".join(f"{i}) {g}" for i, g in enumerate(agent.daily_goals, 1)))
     lines.append("What you perceive now:")
@@ -282,7 +453,9 @@ def build_action_prompt(agent: Agent, obs: list[str], memories,
             '  {"action":"idle"}\n'
             "If your goal is to avoid the crowd and someone is nearby, you may choose move_away to move away from them. "
             "Do NOT repeat yourself or merely rephrase your previous line. "
-            "Advance the topic or respond to what others said. Keep speech under 120 characters."
+            "Advance the topic or respond to what others said. Keep speech under 120 characters.\n"
+            "You may address several people at once by listing their ids in \"targets\": "
+            'e.g. {"action":"speak","targets":["a1","a2"],"text":"..."}.'
         )
     # 阶段 C/D：可去地点清单（从 places 动态生成 + 家；无 places 时省略）。
     # 阶段 D：兴趣命中的地点排前并标注「符合你的兴趣」。
@@ -362,15 +535,21 @@ def move_away(agent: Agent, world: World, agents: list[Agent], step: float = 1.5
     world.move_entity(agent.agent_id, nx, ny)
 
 
-def apply_interaction_rules(action: Action, agent: Agent, world: World, agents: list[Agent]) -> Action:
-    """目标感知 + 邻近门控：avoid 目标分层回避；远距离喊话转移动。纯函数，不改状态。"""
+def apply_interaction_rules(action: Action, agent: Agent, world: World, agents: list[Agent],
+                              exempt_avoid: set[str] | None = None) -> Action:
+    """目标感知 + 邻近门控：avoid 目标分层回避；远距离喊话转移动。纯函数，不改状态。
+
+    exempt_avoid：对话状态机强制走近的 agent 集合——对话义务优先于人设回避，
+    否则 Bob（avoid people）会永远走不到对话对象身边、对话永远无法开始。
+    """
     # 规则 1（最高优先级）：avoid 目标分层门控（回应 playtester 报告：avoid 却主动走向人群，
     # 以及 36 tick 内被逼到墙角仍持续 move_away 的死锁）。
     # - 最近邻居 ≤ AVOID_CLOSE：无条件 move_away（覆盖 move/speak/idle 任意动作）。
     # - 最近邻居 ∈ (AVOID_CLOSE, AVOID_RADIUS]：仅当原动作是 move（走向人群）时改写为 move_away，
     #   speak/idle 保留（允许远距离说话、允许歇脚）。
     # - 连续 move_away ≥ 6 tick：疲惫效应，跳过本次强制，让 LLM 正常决策一次以打破死循环。
-    if "avoid" in agent.plan.lower() and agent.consecutive_move_away < 6:
+    if ("avoid" in agent.plan.lower() and agent.consecutive_move_away < 6
+            and agent.agent_id not in (exempt_avoid or ())):
         apos = world.position(agent.agent_id)
         nearest: float | None = None
         for other in agents:
@@ -392,12 +571,30 @@ def apply_interaction_rules(action: Action, agent: Agent, world: World, agents: 
                 return Action(kind="move_away")
             if action.kind == "move":
                 return Action(kind="move_away")
-    if action.kind == "speak" and action.target and world.contains(action.target):
-        apos = world.position(agent.agent_id)
-        tpos = world.position(action.target)
-        if apos.distance(tpos) > SPEAK_DISTANCE:
-            return Action(kind="move", target=action.target)
+    # 修复问题 2：多对象距离门控——任一指定对象超出 SPEAK_DISTANCE →
+    # 先走向最近的超距对象（走近后再说）；全部够近才保留 speak。
+    # targets 为空时回退到单 target（兼容直接构造 Action 的旧调用方）。
+    if action.kind == "speak":
+        targets = action.targets or ([action.target] if action.target else [])
+        if targets:
+            apos = world.position(agent.agent_id)
+            far = [
+                t for t in targets
+                if world.contains(t) and apos.distance(world.position(t)) > SPEAK_DISTANCE
+            ]
+            if far:
+                nearest = min(far, key=lambda t: apos.distance(world.position(t)))
+                return Action(kind="move", target=nearest, targets=action.targets)
     return action
+
+
+def _conv_ctx(clock: Clock, conv: Conversation, id2agent: dict) -> dict[str, Any]:
+    """对话事件的归属上下文：取对话中第一个居民 agent（无则 agent_id=None）。"""
+    for mid in conv.members:
+        if mid in id2agent:
+            return _context(clock, id2agent[mid])
+    return {"tick": clock.tick, "game_seconds": clock.game_seconds,
+            "ts_game": clock.ts_game, "agent_id": None}
 
 
 def world_tick_interactive(
@@ -412,8 +609,12 @@ def world_tick_interactive(
     speak_radius: float = 6.0,
     world_facts: dict | None = None,
     places: dict | None = None,
+    speak_cooldown: int = SPEAK_COOLDOWN_TICKS,
+    conversations: ConversationRegistry | None = None,
 ) -> None:
     id2name = {a.agent_id: a.name for a in agents}
+    name2id = {a.name: a.agent_id for a in agents}
+    id2agent = {a.agent_id: a for a in agents}
     # 阶段 B：每游戏小时被动衰减（体力/饱腹/压力），睡觉则恢复。
     for a in agents:
         apply_passive_decay(a, clock)
@@ -423,14 +624,24 @@ def world_tick_interactive(
     prepared = []
     sleeping_actions: dict[str, Action] = {}
     for a in agents:
-        obs, scored = _perceive_retrieve(a, world, bus, clock, k, world_facts)
+        obs, scored = _perceive_retrieve(a, world, bus, clock, k, world_facts, places)
         prepared.append((a, obs, scored))
+        # 关系系统：我搭话后对方超过 REPLY_WINDOW tick 未回应 → 我感到被冷落（好感 -4）。
+        for other, since in list(a.addressed_waiting.items()):
+            if clock.tick - since > REPLY_WINDOW:
+                bump_affinity(a, other, -4.0, clock.tick)
+                a.addressed_waiting.pop(other, None)
         # 阶段 B：睡眠状态机（串行、纯本地）——命中则本 tick 不参加 LLM decide，
         # 直接在 _decide 内返回强制动作，保持 R16 并发结构不变。
         was_sleeping = a.sleeping
         sa = sleep_cycle(a, world, clock, places)
         if sa is not None:
             sleeping_actions[a.agent_id] = sa
+        # 生活行为调度器（修复问题 1）：睡眠优先，其次吃饭/工作/娱乐。
+        if a.agent_id not in sleeping_actions:
+            la = lifecycle_forced_action(a, world, clock, places)
+            if la is not None:
+                sleeping_actions[a.agent_id] = la
         if a.sleeping != was_sleeping:
             bus.emit(Event(type=EventType.AGENT_SLEEP,
                            payload={"sleeping": a.sleeping}, **_context(clock, a)))
@@ -474,6 +685,98 @@ def world_tick_interactive(
                 else:
                     a.work_missed_ticks = 0  # 已在岗或非工作时段 → 清零
 
+    # 1.5) 对话状态机（第 1 批：把「说话有回应」从概率变成义务，借鉴 ai-town conversation.ts）。
+    #      确定性段（LLM 之前）：invited 自动接受 → walking_over 走近 → participating；
+    #      participating 计算本 tick 必须回应者（轮替 + 冷却 + awkward）；超时/超条数结束并写记忆。
+    replies_due: dict[str, str] = {}   # agent_id -> 必须回应的对方 id
+    conv_forced_move: set[str] = set()  # agent_id：本 tick 强制走近对话对象（豁免 avoid 门控）
+    ended_convs: list[tuple[Conversation, str]] = []
+    if conversations is not None:
+        for conv in conversations.active_list():
+            # 邀请超时 → 取消（仅当仍有成员停留在 invited 未响应时；
+            # 已 walking_over/participating 的对话不因创建时长误杀）
+            if (clock.tick - conv.invited_tick > INVITE_TIMEOUT_TICKS
+                    and any(m.status == "invited" for m in conv.members.values())):
+                ended_convs.append((conv, "invite_timeout"))
+                continue
+            # invited → walking_over（玩家邀请必接受；睡觉/吃饭中则拒绝，不打断生活）
+            accepted = False
+            for mid, m in list(conv.members.items()):
+                if m.status != "invited":
+                    continue
+                ag = id2agent.get(mid)
+                if ag is None:
+                    ended_convs.append((conv, "missing_member"))
+                    break
+                if ag.sleeping or ag.eating:
+                    ended_convs.append((conv, "declined_busy"))
+                    break
+                m.status = "walking_over"
+                accepted = True
+            if any(c[0] is conv for c in ended_convs):
+                continue
+            if accepted:
+                bus.emit(Event(type=EventType.AGENT_CONVERSATION,
+                               payload={"status": "accepted", "conversation_id": conv.id,
+                                        "members": list(conv.members.keys())},
+                               **_conv_ctx(clock, conv, id2agent)))
+            # walking_over：双方距离足够近 → participating；不够近 → 强制走近
+            all_near = True
+            for mid, m in conv.members.items():
+                if m.status != "walking_over":
+                    continue
+                ag = id2agent.get(mid)
+                if ag is None:
+                    continue
+                other_id = conv.other_of(mid)
+                if other_id is None:
+                    continue
+                om = conv.member(other_id)
+                target_eid = player_entity_id(other_id) if (om and om.is_player) else other_id
+                if not world.contains(target_eid):
+                    all_near = False
+                    continue
+                dist = world.position(ag.agent_id).distance(world.position(target_eid))
+                if dist > CONVERSATION_DISTANCE:
+                    all_near = False
+                    if mid not in sleeping_actions:
+                        conv_forced_move.add(mid)
+                        sleeping_actions[mid] = Action(kind="move", target=target_eid)
+            if all_near and any(m.status == "walking_over" for m in conv.members.values()):
+                conv.promote_to_participating(clock.tick)
+                bus.emit(Event(type=EventType.AGENT_CONVERSATION,
+                               payload={"status": "participating", "conversation_id": conv.id,
+                                        "members": list(conv.members.keys())},
+                               **_conv_ctx(clock, conv, id2agent)))
+            # participating：本 tick 谁必须回应（轮替 + 冷却 + awkward）
+            resp = conv.due_responder(clock.tick)
+            if resp is not None and resp in id2agent and not id2agent[resp].sleeping:
+                other = conv.other_of(resp)
+                if other is not None:
+                    replies_due[resp] = other
+            # 结束判定（超条数/超时长）
+            reason = conv.should_end(clock.tick)
+            if reason:
+                ended_convs.append((conv, reason))
+        # 结束处理：写双方对话摘要记忆 + 解除登记 + 事件
+        for conv, reason in ended_convs:
+            if not conv.ended:
+                conv.end(clock.tick, reason)
+            conversations.finish(conv)
+            summary = conv.summary_text()
+            for mid in conv.members:
+                ag = id2agent.get(mid)
+                if ag is not None and summary:
+                    ag.memory.add(Memory(
+                        description=summary,
+                        created_tick=clock.tick, last_access_tick=clock.tick,
+                        importance=7.0,
+                        metadata={"conversation_id": conv.id, "type": "conversation_summary"}))
+            bus.emit(Event(type=EventType.AGENT_CONVERSATION,
+                           payload={"status": "ended", "conversation_id": conv.id,
+                                    "reason": reason, "num_messages": conv.num_messages},
+                           **_conv_ctx(clock, conv, id2agent)))
+
     # 1b) 并发 decide：llm.chat + parse_action（agent 间并发、单 agent 内串行）。
     #     每个 worker 只触碰自己的 agent（directive 消费、prompt 构建均局部），
     #     llm.request/llm.response 事件的相对顺序允许并发交错（见 engine/llm/logged.py）。
@@ -482,13 +785,27 @@ def world_tick_interactive(
         forced = sleeping_actions.get(a.agent_id)
         if forced is not None:
             return forced
+        # 对话义务：轮到本 agent 必须回应 → 直接生成回应（绕过 decide 自由裁量）。
+        # 生成失败则 fallback 正常 decide——义务不因单次 LLM 故障让世界崩坏。
+        if a.agent_id in replies_due and conversations is not None:
+            conv = conversations.active_of(a.agent_id)
+            if conv is not None:
+                reply = generate_reply(a, conv, id2agent, llm, clock)
+                if reply:
+                    target = replies_due[a.agent_id]
+                    return Action(kind="speak", target=target, text=reply,
+                                  targets=[target], forced_reply=True)
         if a.directive is not None:
-            action = Action(kind="speak", target=None, text=a.directive)
+            # 修复（direct_agent bug）：指令交给 parse_action 解析成结构化动作——
+            # 支持 {"action":"go_place","target":"cafe"} 等 JSON；纯文本仍回退为 speak 台词。
+            # 此前直接把指令文本当台词说出来，注入动作从未真正执行。
+            action = parse_action(a.directive)
             a.directive = None
             return action
         if budget is not None and budget.exhausted:
             return Action(kind="idle")
-        prompt = build_action_prompt(a, obs, scored, game_seconds=clock.game_seconds, places=places)
+        prompt = build_action_prompt(a, obs, scored, game_seconds=clock.game_seconds,
+                                     places=places, name2id=name2id, tick=clock.tick)
         resp = llm.chat([{"role": "user", "content": prompt}], max_tokens=120, temperature=0.7,
                         _event_context=_context(clock, a))
         action = parse_action(resp.content)
@@ -530,11 +847,32 @@ def world_tick_interactive(
         # F3 硬拦截：逐字重复台词（长度>=6，且与窗口内任一条完全相同）→ 强制 idle。
         # 比 prompt 提示更可靠；短句（如"你好""谢谢"）豁免，避免误杀正常寒暄。
         repetition_blocked = False
+        # forced_reply（对话义务）豁免逐字重复拦截：否则 LLM 重试同一句会被永久压成 idle，
+        # 下一 tick 又轮到它 → 死循环烧钱。重复抑制交给对话 prompt 的 "Do NOT repeat"。
         if (action.kind == "speak" and len(action.text) >= 6
-                and action.text in a.recent_speech):
+                and action.text in a.recent_speech
+                and not action.forced_reply):
             repetition_blocked = True
             action = Action(kind="idle")
-        action = apply_interaction_rules(action, a, world, agents)
+        # 主动发言冷却（修复问题 1）：非被点名/非回应玩家的 speak 且距上次开口 < speak_cooldown
+        # → 压成 idle（给吃饭/工作/休息留出空间，降低无休止闲聊）。
+        # 豁免：有人直接点名我（obs 含 "said to you:"）或玩家搭话 → 必须回应（修复问题 2 的「必达且知情」）。
+        cooldown_blocked = False
+        if action.kind == "speak" and speak_cooldown > 0:
+            # 修复：玩家搭话同样视为点名（豁免冷却 + 命中回应义务）。
+            addressed_me = any(
+                "said to you:" in str(o) or _is_player_utterance(o)
+                for o in obs
+            )
+            player_talked = any(
+                _is_player_utterance(o)
+                for o in obs if str(o).startswith("I heard")
+            )
+            if not addressed_me and not player_talked and clock.tick - a.last_speak_tick < speak_cooldown:
+                cooldown_blocked = True
+                action = Action(kind="idle")
+        action = apply_interaction_rules(action, a, world, agents,
+                                             exempt_avoid=conv_forced_move)
         forced = None
         if (action.kind == "move" and action.target == a.last_move_target
                 and a.consecutive_same_target >= 6):
@@ -553,11 +891,13 @@ def world_tick_interactive(
             else:
                 action = Action(kind="idle")
         gated_from_speak = was_speak and action.kind != "speak"
-        gated.append((a, obs, scored, action, gated_from_speak, intent_text, forced, repetition_blocked))
+        gated.append((a, obs, scored, action, gated_from_speak, intent_text, forced,
+                      repetition_blocked, cooldown_blocked))
 
     # phase 2: 应用动作 + 记录言语
     utterances = []  # (speaker, target, text)
-    for a, obs, scored, action, gated_from_speak, intent_text, forced, repetition_blocked in gated:
+    for (a, obs, scored, action, gated_from_speak, intent_text, forced,
+         repetition_blocked, cooldown_blocked) in gated:
         # 疲惫效应计数：应用 move_away 后 +1，其他动作清零（W2-1 打破连续逃离死循环）。
         if action.kind == "move_away":
             a.consecutive_move_away += 1
@@ -584,6 +924,8 @@ def world_tick_interactive(
             decide_payload["stuck_forced_idle"] = True
         if repetition_blocked:
             decide_payload["repetition_blocked"] = True
+        if cooldown_blocked:
+            decide_payload["speak_cooldown_blocked"] = True
         if gated_from_speak:
             decide_payload["gated_from_speak"] = True
             decide_payload["intent"] = intent_text
@@ -602,6 +944,19 @@ def world_tick_interactive(
             a.stuck_ticks = 0
             bus.emit(Event(type=EventType.AGENT_ACT, payload={"action": f"move toward {action.target}", "kind": "move", "position": [a.x, a.y]}, **_context(clock, a)))
             a.memory.add(Memory(description=f"{a.name} moved toward {action.target}.", created_tick=clock.tick, last_access_tick=clock.tick, importance=1.0))
+        elif action.kind == "eat":
+            # 生活行为（修复问题 1）：原地吃饭恢复饱腹、缓解压力；首次吃饭写一条记忆。
+            a.needs.satiety += EAT_SATIETY_PER_TICK
+            a.needs.stress -= 1.0
+            a.needs.clamp(a.max_energy)
+            a.stuck_ticks = 0
+            bus.emit(Event(type=EventType.AGENT_ACT,
+                           payload={"action": f"eating at {a.eat_place or 'home'}", "kind": "eat",
+                                    "position": [a.x, a.y]}, **_context(clock, a)))
+            if clock.tick - a.eat_start_tick <= 0:
+                a.memory.add(Memory(description=f"{a.name} sat down to eat.",
+                                    created_tick=clock.tick, last_access_tick=clock.tick,
+                                    importance=3.0))
         elif action.kind == "move_place":
             # 阶段 B 缺陷 1 修复：向地点坐标移动（home 建筑不在 world 实体表，普通 move 会被丢弃）。
             arrived = move_toward_place(a, action.target, places, world, move_step)
@@ -645,6 +1000,11 @@ def world_tick_interactive(
                         # 本次移动后到达 → 写一条 arrived 记忆（此后已在家判定走 work 分支，不重复写）
                         a.memory.add(Memory(description=f"{a.name} arrived at {action.target}.", created_tick=clock.tick, last_access_tick=clock.tick, importance=2.0))
         elif action.kind == "move_away":
+            # 关系系统：刚被某位居民搭话（2 tick 内）却转身躲开 → 对搭话者好感 -3。
+            for conv in a.conversations:
+                if (conv.get("kind") == "addressed" and conv.get("with") in id2agent
+                        and clock.tick - conv.get("tick", clock.tick) <= 2):
+                    bump_affinity(a, conv["with"], -3.0, clock.tick)
             bx, by = a.x, a.y
             move_away(a, world, agents, move_step)
             # R13-2 卡死检测：位移 < 1e-6 视为撞墙/边界空转
@@ -657,15 +1017,42 @@ def world_tick_interactive(
         elif action.kind == "speak":
             text = action.text
             a.stuck_ticks = 0
-            # R15：发言带 target（conversation 轻量方案——可归因"对谁说"）
-            bus.emit(Event(type=EventType.AGENT_SPEAK, conversation_id=None,
-                           payload={"speaker": a.name, "text": text, "target": action.target},
+            a.last_speak_tick = clock.tick  # 说出口才刷新冷却
+            targets = action.targets
+            # 关系系统：回复检测——我（a）此刻开口的对象 t 若在 REPLY_WINDOW 内搭话过我
+            # （t.addressed_waiting 有对我的登记），本次即为回应：对方好感 +1（被接住），
+            # 我 +2（愿意接话），并清掉等待登记（后续超时不再扣分）。
+            for t in targets:
+                other = id2agent.get(t)
+                if other is None:
+                    continue
+                since = other.addressed_waiting.get(a.agent_id)
+                if since is not None and clock.tick - since <= REPLY_WINDOW:
+                    bump_affinity(other, a.agent_id, +1.0, clock.tick, exchange=True)
+                    bump_affinity(a, other.agent_id, +2.0, clock.tick, exchange=True)
+                    other.addressed_waiting.pop(a.agent_id, None)
+            # 对话状态机：登记进活跃对话（历史供回应 prompt 与前端面板）+ 事件带 conversation_id
+            conv_id = None
+            if conversations is not None:
+                conv = conversations.active_of(a.agent_id)
+                if conv is not None:
+                    conv_id = conv.id
+                    conv.add_message(a.agent_id, a.name, text, clock.tick)
+            # 修复问题 2：发言带 targets（1 或 多个指定对象）+ 保留 target 兼容旧消费方
+            bus.emit(Event(type=EventType.AGENT_SPEAK, conversation_id=conv_id,
+                           payload={"speaker": a.name, "text": text, "target": action.target,
+                                    "targets": targets},
                            **_context(clock, a)))
-            utterances.append((a, action.target, text))
+            utterances.append((a, targets, text))
             a.memory.add(Memory(description=f"{a.name} said: '{text}'", created_tick=clock.tick, last_access_tick=clock.tick, importance=5.0))
             a.recent_speech.append(text)
             if len(a.recent_speech) > 10:
                 a.recent_speech.pop(0)
+            # 对话记录（修复问题 4）：说话者侧记录「我对谁说」（上限 50 条）
+            for t in targets:
+                a.conversations.append({"tick": clock.tick, "kind": "spoke", "with": t, "text": text})
+            while len(a.conversations) > 50:
+                a.conversations.pop(0)
         else:
             a.stuck_ticks = 0
             bus.emit(Event(type=EventType.AGENT_ACT, payload={"action": "idle", "kind": "idle"}, **_context(clock, a)))
@@ -676,15 +1063,50 @@ def world_tick_interactive(
             if len(a.recent_speech) > 10:
                 a.recent_speech.pop(0)
 
-    # phase 3: 言语空间广播——显式 target 必达 + 半径内旁听者也能听到（信息三角扩散）
-    for speaker, target, text in utterances:
+    # phase 3: 言语传播（修复问题 2）——两种接收：
+    # 1) 指定对象（targets 内且世界可见）：必达 + 知情（"X said to you"），进入 heard 构成对话义务，
+    #    并写入较高重要性记忆与对话记录；
+    # 2) 偷听者（非 targets 但在 speak_radius 内，路过听到）：留下印象
+    #    （heard 带 "I overheard X said to Y" 前缀 + 低重要性记忆），不构成回应义务。
+    for speaker, targets, text in utterances:
         sp = world.position(speaker.agent_id)
+        target_ids = [t for t in targets if world.contains(t)]
+        tname = id2name.get(target_ids[0], target_ids[0]) if target_ids else None
         for a in agents:
             if a.agent_id == speaker.agent_id:
                 continue
             d = sp.distance(world.position(a.agent_id))
-            if a.agent_id == target or d <= speak_radius:
-                a.heard.append(f"{speaker.name} said: '{text}'")
-                # R13-1：对方开口回应 → 追逐有成效，清零连续追逐计数
-                if a.last_move_target == speaker.agent_id:
-                    a.consecutive_same_target = 0
+            if a.agent_id in target_ids:
+                a.heard.append(f"{speaker.name} said to you: '{text}'")
+                a.memory.add(Memory(
+                    description=f"{speaker.name} said to me: '{text}'",
+                    created_tick=clock.tick, last_access_tick=clock.tick, importance=6.0,
+                    metadata={"addressed": True, "speaker": speaker.agent_id, "text": text}))
+                a.conversations.append({"tick": clock.tick, "kind": "addressed",
+                                        "with": speaker.agent_id, "text": text})
+                while len(a.conversations) > 50:
+                    a.conversations.pop(0)
+                # 关系系统（有向）：
+                # - speaker 主动搭话 a → speaker→a +1（人会找喜欢的人说话），交流次数 +1；
+                # - a 从此「认识」speaker（无条目则建立 affinity=0 条目）；
+                # - speaker 登记等待 a 的回复（超 REPLY_WINDOW 未回 → speaker→a -4）；
+                # - 台词含脏话 → a 对 speaker -8（被骂的人讨厌骂人者）。
+                bump_affinity(speaker, a.agent_id, +1.0, clock.tick, exchange=True)
+                ensure_relation(a, speaker.agent_id, clock.tick)
+                speaker.addressed_waiting[a.agent_id] = clock.tick
+                if contains_rude_word(text):
+                    bump_affinity(a, speaker.agent_id, -8.0, clock.tick)
+            elif d <= speak_radius:
+                whom = f" to {tname}" if tname else ""
+                a.heard.append(f"I overheard {speaker.name} said{whom}: '{text}'")
+                a.memory.add(Memory(
+                    description=f"I overheard {speaker.name} say{whom}: '{text}'",
+                    created_tick=clock.tick, last_access_tick=clock.tick, importance=2.5,
+                    metadata={"overheard": True, "speaker": speaker.agent_id, "text": text}))
+                a.conversations.append({"tick": clock.tick, "kind": "overheard",
+                                        "with": speaker.agent_id, "text": text})
+                while len(a.conversations) > 50:
+                    a.conversations.pop(0)
+            # R13-1：对方开口回应（无论点名还是被旁听）→ 追逐有成效，清零连续追逐计数
+            if (a.agent_id in target_ids or d <= speak_radius) and a.last_move_target == speaker.agent_id:
+                a.consecutive_same_target = 0

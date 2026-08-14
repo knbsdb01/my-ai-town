@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { fetchAgent, fetchSummary } from '../api'
 import type { AgentDetail, LLMResponseEvent, MemoryEntry } from '../api'
+import type { Selected } from '../App'
 import { EditAgentDialog } from './EditAgentDialog'
 import { zh } from '../zh'
 
@@ -44,8 +45,24 @@ function workplaceLabel(workplace: string): string {
   return zh.workplaceNames[workplace] ?? workplace
 }
 
+/** 好感度 → 关系标签（与后端 relations.relation_label 对齐） */
+function relationLabel(affinity: number): string {
+  if (affinity < -20) return '厌恶'
+  if (affinity < 0) return '冷淡'
+  if (affinity >= 40) return '朋友'
+  if (affinity > 0) return '认识'
+  return '见过'
+}
+
+function relationBadgeClass(affinity: number): string {
+  if (affinity < -20) return 'bad'
+  if (affinity < 0) return 'cold'
+  if (affinity >= 40) return 'friend'
+  return 'neutral'
+}
+
 interface ObservationPanelProps {
-  selectedAgentId: string | null
+  selected: Selected | null
 }
 
 const TYPE_LABELS: Record<string, string> = {
@@ -69,11 +86,13 @@ function summarize(content: string | null): string {
   return text.length > 90 ? text.slice(0, 90) + '…' : text
 }
 
-export function ObservationPanel({ selectedAgentId }: ObservationPanelProps) {
+export function ObservationPanel({ selected }: ObservationPanelProps) {
   const [detail, setDetail] = useState<AgentDetail | null>(null)
   const [editing, setEditing] = useState(false)
   const [llmResponses, setLlmResponses] = useState<LLMResponseEvent[]>([])
   const [error, setError] = useState<string | null>(null)
+  const selectedAgentId = selected?.kind === 'agent' ? selected.id : null
+  const selectedPlayerId = selected?.kind === 'player' ? selected.id : null
 
   useEffect(() => {
     let cancelled = false
@@ -129,6 +148,17 @@ export function ObservationPanel({ selectedAgentId }: ObservationPanelProps) {
       cancelled = true
     }
   }, [selectedAgentId])
+
+  if (selectedPlayerId) {
+    return (
+      <section className="observation-panel">
+        <h2>观察面板 · 你</h2>
+        <div className="obs-empty">
+          这是你的玩家角色（{selectedPlayerId}）。点击居民查看其记忆流 / 反思 / 计划 / LLM 调用。
+        </div>
+      </section>
+    )
+  }
 
   if (!selectedAgentId) {
     return (
@@ -226,6 +256,29 @@ export function ObservationPanel({ selectedAgentId }: ObservationPanelProps) {
           )}
         </div>
 
+        <div className="obs-card obs-section">
+          <h3>{zh.relations.title}（{Object.keys(detail.relations ?? {}).length}）</h3>
+          <ul>
+            {Object.keys(detail.relations ?? {}).length === 0 ? (
+              <li className="obs-empty">{zh.relations.empty}</li>
+            ) : (
+              Object.entries(detail.relations ?? {}).map(([other, rel]) => (
+                <li key={other} className="obs-relation">
+                  <span className="obs-relation-name">{rel.name}</span>
+                  <span className={'obs-relation-badge ' + relationBadgeClass(rel.affinity)}>
+                    {relationLabel(rel.affinity)}
+                  </span>
+                  <span className="obs-relation-meta">
+                    {zh.relations.affinity.replace('{v}', String(Math.round(rel.affinity)))}
+                    {' · '}
+                    {zh.relations.exchanges.replace('{n}', String(rel.exchanges))}
+                  </span>
+                </li>
+              ))
+            )}
+          </ul>
+        </div>
+
         {detail.recent_speech.length > 0 && (
           <div className="obs-card obs-section">
             <h3>最近发言</h3>
@@ -233,6 +286,20 @@ export function ObservationPanel({ selectedAgentId }: ObservationPanelProps) {
               {detail.recent_speech.map((s, i) => (
                 <li key={i} className="obs-speech">
                   「{s}」
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {((detail.conversation_messages ?? []).length > 0) && (
+          <div className="obs-card obs-section">
+            <h3>对话（进行中）</h3>
+            <ul>
+              {detail.conversation_messages!.map((m, i) => (
+                <li key={i} className="obs-speech obs-conv-line">
+                  <span className="obs-conv-speaker">{m.speaker}：</span>
+                  {m.text}
                 </li>
               ))}
             </ul>

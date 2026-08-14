@@ -14,19 +14,19 @@ import { Application, Container, Graphics, Rectangle, Sprite, Text, Texture } fr
 import type { Ticker } from 'pixi.js'
 import type { MapContent, StreamEvent, TownState } from '../api'
 import {
-  ambientColor, clamp, daylightFactor, easeOutCubic, hexNum, makeGlowTexture,
-  makeVignetteTexture, mixRgb, rgbToHex, shade,
+  ambientColor, clamp, daylightFactor, easeOutCubic, makeGlowTexture,
+  makeVignetteTexture, mixRgb, rgbToHex,
 } from './ambient'
-import { BODY_COLORS, PLAYER_BODY, hashId } from './colors'
 import { drawMap } from './map'
+import {
+  characterFor, ensureTexture, loadTileSets, lpcWalkFrames, type LpcDir,
+} from './tiles'
 import type { StaticItem } from './map'
 import { SmokeFX } from './smoke'
 import { WeatherFX, weatherFromFacts } from './weather'
 import type { WeatherKind } from './weather'
 import { zh } from '../zh'
 
-const HAIR_COLORS = ['#5b4636', '#2f2a26', '#7a4a2b', '#3b3b45', '#8a6d3b']
-const SKIN_COLORS = ['#f2c99b', '#e8b48a', '#f7d7b8']
 const TWEEN_MS = 420
 const SPEAK_TTL = 4600
 const CHIP_TTL = 2600
@@ -37,7 +37,8 @@ const FALLBACK_MAP: MapContent = {
   world: { width: 20, height:20 },
   palette: {},
   roads: [],
-  plaza: { center: [10, 10], radius: 3 },
+  plaza: { rect: [8, 8, 4, 4] },
+  farms: [],
   ponds: [],
   buildings: [],
   lamps: [],
@@ -49,6 +50,8 @@ interface Entity {
   id: string
   node: Container
   body: Container
+  sprite: Sprite
+  baseScale: { v: number }
   fromX: number
   fromY: number
   toX: number
@@ -56,6 +59,10 @@ interface Entity {
   t: number
   moving: boolean
   dir: number
+  animDir: LpcDir
+  frames: Record<LpcDir, Texture[]>
+  animFrame: number
+  animT: number
 }
 
 interface BubbleItem {
@@ -73,8 +80,16 @@ interface Ripple {
 }
 
 export interface TownRendererOptions {
-  onSelectAgent: (id: string) => void
+  onSelectAgent: (id: string, kind: 'agent' | 'player') => void
   onGroundClick: (x: number, y: number) => void
+  /** 点击 NPC 旁弹框的「聊天」按钮（App 层进入/退出定向聊天） */
+  onChatAgent: (id: string) => void
+}
+
+// 选中目标（结构与 App.Selected 兼容，避免渲染层反向依赖 React 组件）
+export interface SelTarget {
+  kind: 'agent' | 'player'
+  id: string
 }
 
 export class TownRenderer {
@@ -107,7 +122,15 @@ export class TownRenderer {
   private thinking = new Map<string, { node: Container; born: number }>()
   private ripples: Ripple[] = []
   private ring = new Graphics()
-  private selectedId: string | null = null
+  private selected: SelTarget | null = null
+
+  // NPC 旁弹框（选中时出现「💬 聊天」按钮）+ 聊天对象头顶的聊天标记
+  private popup: Container | null = null
+  private popupKey: string | null = null
+  private popupLabel: Text | null = null
+  private popupBg: Graphics | null = null
+  private chatTargetKey: string | null = null
+  private chatMark: Container | null = null
 
   private lastSeq = -1
   private gameSeconds = 8 * 3600
@@ -178,14 +201,19 @@ export class TownRenderer {
       this.fxLayer, this.glowLayer, this.vignette, this.overlay,
     )
 
-    this.setMap(null)
+    void this.setMap(null)
 
     app.renderer.on('resize', this.layout)
     app.ticker.add(this.tick)
     this.layout()
   }
 
-  setMap(map: MapContent | null): void {
+  private mapSeq = 0
+
+  async setMap(map: MapContent | null): Promise<void> {
+    // 竞态守卫（游玩 agent 反馈）：mount 的 fallback 与 fetchMap 的真实地图可能并发，
+    // 旧调用完成时不得覆盖新结果（否则 ground 出现双份 canvas 冗余绘制）。
+    const seq = ++this.mapSeq
     const content = map ?? FALLBACK_MAP
     for (const c of this.ground.children.slice()) {
       this.ground.removeChild(c)
@@ -209,7 +237,15 @@ export class TownRenderer {
 
     this.worldW = content.world.width
     this.worldH = content.world.height
-    const drawn = drawMap(content, this.worldW, this.worldH)
+    // 异步加载 LPC tile 素材（失败则回退纯色草地：drawMap 的 tileSets 为 undefined）
+    let tileSets: Record<string, Texture> | undefined
+    try {
+      tileSets = await loadTileSets()
+    } catch {
+      tileSets = undefined
+    }
+    if (seq !== this.mapSeq) return  // 已有更新的 setMap，放弃本次结果
+    const drawn = await drawMap(content, this.worldW, this.worldH, tileSets)
     this.ground.addChild(drawn.ground)
     const items: StaticItem[] = drawn.items
     for (const it of items) {
@@ -254,8 +290,95 @@ export class TownRenderer {
     }
   }
 
-  select(id: string | null): void {
-    this.selectedId = id
+  select(sel: SelTarget | null): void {
+    this.selected = sel
+    // 选中居民 → 在 NPC 旁弹操作框（💬 聊天）；选中玩家/取消 → 收起弹框
+    if (sel?.kind === 'agent') {
+      this.ensurePopup('a:' + sel.id)
+    } else {
+      this.destroyPopup()
+    }
+  }
+
+  /** 设置聊天对象：NPC 头顶显示 💬 标记，弹框按钮切换为「结束聊天」。 */
+  setChatTarget(id: string | null): void {
+    const key = id ? 'a:' + id : null
+    this.chatTargetKey = key
+    this.syncChatMark()
+    if (this.popup && this.popupKey) this.refreshPopupLabel()
+    else if (key) this.ensurePopup(key)
+  }
+
+  private destroyPopup(): void {
+    if (this.popup) {
+      this.overlay.removeChild(this.popup)
+      this.popup.destroy({ children: true })
+    }
+    this.popup = null
+    this.popupKey = null
+    this.popupLabel = null
+    this.popupBg = null
+  }
+
+  private ensurePopup(key: string): void {
+    if (this.popupKey === key && this.popup) return
+    this.destroyPopup()
+    const node = new Container()
+    const label = new Text({
+      text: key === this.chatTargetKey ? zh.chat.end : zh.chat.start,
+      style: { fontSize: 13, fill: 0xfdf3d8, fontFamily: 'Silkscreen, monospace' },
+    })
+    label.anchor.set(0.5)
+    const bg = new Graphics()
+    bg.eventMode = 'static'
+    bg.cursor = 'pointer'
+    bg.on('pointerdown', (ev) => {
+      ev.stopPropagation()
+      this.opts.onChatAgent(key.slice(2))
+    })
+    node.addChild(bg)
+    node.addChild(label)
+    this.overlay.addChild(node)
+    this.popup = node
+    this.popupKey = key
+    this.popupLabel = label
+    this.popupBg = bg
+    this.redrawPopup()
+  }
+
+  private refreshPopupLabel(): void {
+    if (!this.popupLabel || !this.popupKey) return
+    this.popupLabel.text = this.popupKey === this.chatTargetKey ? zh.chat.end : zh.chat.start
+    this.redrawPopup()
+  }
+
+  private redrawPopup(): void {
+    if (!this.popupBg || !this.popupLabel) return
+    const padX = 12
+    const padY = 7
+    const w = this.popupLabel.width + padX * 2
+    const h = this.popupLabel.height + padY * 2
+    this.popupBg.clear()
+    // 木牌按钮（修复问题 4）：圆角白框 → 木底深棕描边
+    this.popupBg.roundRect(-w / 2, -h / 2, w, h, 4).fill({ color: 0xa5713f, alpha: 0.98 })
+    this.popupBg.roundRect(-w / 2, -h / 2, w, h, 4).stroke({ width: 2, color: 0x5a3a1f })
+    this.popupBg.roundRect(-w / 2 + 2, -h / 2 + 2, w - 4, h - 4, 3)
+      .stroke({ width: 1, color: 0xc9955a, alpha: 0.7 })
+  }
+
+  private syncChatMark(): void {
+    if (this.chatMark) {
+      this.overlay.removeChild(this.chatMark)
+      this.chatMark.destroy({ children: true })
+      this.chatMark = null
+    }
+    if (!this.chatTargetKey) return
+    const node = new Container()
+    const label = new Text({ text: '💬', style: { fontSize: 15, fill: 0xf6ead2 } })
+    label.anchor.set(0.5)
+    node.addChild(label)
+    this.overlay.addChild(node)
+    this.chatMark = node
   }
 
   private syncEntities(state: TownState): void {
@@ -295,11 +418,12 @@ export class TownRenderer {
       }
       return
     }
-    const { node, body } = this.makeCharacter(name, id, isPlayer)
+    const { node, body, sprite, frames, baseScale } = this.makeCharacter(name, id, isPlayer)
     this.worldLayer.addChild(node)
     const e: Entity = {
-      key, id, node, body,
+      key, id, node, body, sprite, baseScale,
       fromX: x, fromY: y, toX: x, toY: y, t: 1, moving: false, dir: 1,
+      animDir: 'down', frames, animFrame: 4, animT: 0,
     }
     this.entities.set(key, e)
   }
@@ -314,72 +438,88 @@ export class TownRenderer {
     return e.fromY + (e.toY - e.fromY) * f
   }
 
-  private makeCharacter(name: string, id: string, isPlayer: boolean): { node: Container; body: Container } {
-    const idx = hashId(id)
-    const bodyHex = hexNum(isPlayer ? PLAYER_BODY : BODY_COLORS[idx % BODY_COLORS.length])
-    const hairHex = hexNum(HAIR_COLORS[idx % HAIR_COLORS.length])
-    const skinHex = hexNum(SKIN_COLORS[idx % SKIN_COLORS.length])
-
+  private makeCharacter(name: string, id: string, isPlayer: boolean): {
+    node: Container
+    body: Container
+    sprite: Sprite
+    frames: Record<LpcDir, Texture[]>
+    baseScale: { v: number }
+  } {
     const node = new Container()
     const body = new Container()
 
-    const g = new Graphics()
-    // 影子
-    g.ellipse(0, 0.04, 0.26, 0.09).fill({ color: 0x000000, alpha: 0.22 })
-    // 腿
-    g.roundRect(-0.15, -0.2, 0.12, 0.2, 0.05).fill({ color: shade(bodyHex, -0.35) })
-    g.roundRect(0.03, -0.2, 0.12, 0.2, 0.05).fill({ color: shade(bodyHex, -0.35) })
-    node.addChild(g)
+    // 影子（角色放大后同步加宽）
+    const shadow = new Graphics()
+    shadow.ellipse(0, 0.03, 0.4, 0.12).fill({ color: 0x000000, alpha: 0.25 })
+    node.addChild(shadow)
 
-    // 身体
-    const bg = new Graphics()
-    bg.roundRect(-0.24, -0.62, 0.48, 0.46, 0.13).fill({ color: bodyHex })
-    bg.roundRect(-0.24, -0.62, 0.48, 0.46, 0.13).stroke({ width: 0.03, color: shade(bodyHex, -0.35) })
+    // LPC 像素精灵（星露谷同类 16-bit 角色，64px 帧、4 方向 x 9 帧走路动画）。
+    // 纹理异步加载：先建空 Sprite，加载完成后再设置尺寸与帧——
+    // width/height setter 依赖纹理实际像素，空纹理时设置会产生错误的 scale。
+    const frames: Record<LpcDir, Texture[]> = { down: [], left: [], up: [], right: [] }
+    const baseScale = { v: 1 }
+    const look = characterFor(id, isPlayer)
+    const sprite = new Sprite()
+    sprite.anchor.set(0.5, 1)
+    sprite.width = 0
+    sprite.height = 0
+    body.addChild(sprite)
+    void ensureTexture(look.url)
+      .then((base) => {
+        for (const d of ['down', 'left', 'up', 'right'] as const) {
+          frames[d] = lpcWalkFrames(base, d)
+        }
+        if (!sprite.destroyed && frames.down.length > 0) {
+          sprite.texture = frames.down[4]
+          sprite.width = look.size
+          sprite.height = look.size
+          sprite.tint = look.tint
+          baseScale.v = sprite.scale.x
+        }
+      })
+      .catch(() => {
+        // 素材加载失败：保留空精灵（影子 + 名字标签仍可见，不阻塞渲染）
+      })
+
+    // 玩家标记（金色三角，随角色放大上移）
     if (isPlayer) {
-      bg.roundRect(-0.18, -0.56, 0.36, 0.34, 0.1).stroke({ width: 0.03, color: 0xfff2dc })
-    }
-    body.addChild(bg)
-
-    // 头（头发 + 脸 + 刘海 + 眼睛）
-    const head = new Graphics()
-    head.circle(0, -0.76, 0.175).fill({ color: hairHex })
-    head.circle(0, -0.72, 0.145).fill({ color: skinHex })
-    head.circle(0, -0.83, 0.08).fill({ color: hairHex })
-    head.circle(-0.05, -0.71, 0.02).fill({ color: 0x33241a })
-    head.circle(0.05, -0.71, 0.02).fill({ color: 0x33241a })
-    body.addChild(head)
-
-    // 玩家小王冠
-    if (isPlayer) {
-      const crown = new Graphics()
-      crown.poly([-0.09, -0.98, 0.09, -0.98, 0.05, -1.07, 0, -1.0, -0.05, -1.07], true)
-        .fill({ color: 0xf2d06b })
-      body.addChild(crown)
+      const badge = new Graphics()
+      badge.poly([-0.15, -1.5, 0.15, -1.5, 0, -1.66], true).fill({ color: 0xf2d06b })
+      badge.poly([-0.15, -1.5, 0.15, -1.5, 0, -1.66], true)
+        .stroke({ width: 0.03, color: 0x8a6a1f })
+      body.addChild(badge)
     }
 
     node.addChild(body)
 
-    // 名字标签
+    // 名字标签（修复问题 5：旧描边 width=2 在 30 倍缩放层里被放大成 ~60px 白色描边，
+    // 随角色移动即「一大块色块移动」；改为世界单位字号 + 细描边 + 半透明衬底）
     const label = new Text({
       text: name,
-      style: { fontSize: 0.22, fill: 0x3a2e1f, stroke: { color: 0xfff8e8, width: 2 } },
+      style: {
+        fontSize: 0.3,
+        fill: 0x2a1a08,
+        fontFamily: 'Silkscreen, monospace',
+        stroke: { color: 0xf3e5c4, width: 0.06 },
+      },
     })
     label.anchor.set(0.5, 0)
-    label.position.set(0, 0.12)
+    label.position.set(0, 0.1)
     node.addChild(label)
 
-    // 命中区（点击选中）
+    // 命中区（点击选中；随角色放大）
     const hit = new Graphics()
-    hit.circle(0, -0.42, 0.55).fill({ color: 0xffffff, alpha: 0.001 })
+    hit.circle(0, -0.65, 0.8).fill({ color: 0xffffff, alpha: 0.001 })
     hit.eventMode = 'static'
     hit.cursor = 'pointer'
     hit.on('pointerdown', (ev) => {
       ev.stopPropagation()
-      this.opts.onSelectAgent(id)
+      // 修复：玩家实体也带 kind，点击玩家不再被当作 agent 选中（曾致观察面板 404）
+      this.opts.onSelectAgent(id, isPlayer ? 'player' : 'agent')
     })
     node.addChild(hit)
 
-    return { node, body }
+    return { node, body, sprite, frames, baseScale }
   }
 
   pushEvent(ev: StreamEvent): void {
@@ -448,36 +588,54 @@ export class TownRenderer {
   }
 
   private addBubble(key: string, text: string, ttl: number, kind: 'speak' | 'chip' | 'chip-faint'): void {
-    // 屏幕空间像素气泡：字体可读，不随世界缩放
+    // 屏幕空间像素气泡：字体可读，不随世界缩放。
+    // 修复问题 5 + 长发言溢出：先粗切（≤200 字）→ wordWrap 自动换行 →
+    // 换行后仍超过高度上限时逐段缩短加省略号，直到文字完全装进气泡，
+    // 不再出现「文字撑破气泡 / 巨大白色色块」。
+    const MAX_TEXT = 200
+    const MAX_WIDTH = 150
+    const MAX_HEIGHT = 120
+    let displayText = text.length > MAX_TEXT ? text.slice(0, MAX_TEXT) + '…' : text
     const node = new Container()
     const label = new Text({
-      text,
+      text: displayText,
       style: kind === 'chip' || kind === 'chip-faint'
-        ? { fontSize: 12, fill: 0x4a3a26 }
-        : { fontSize: 13, fill: 0x2f2418, wordWrap: true, wordWrapWidth: 150 },
+        ? { fontSize: 12, fill: 0xfdf3d8, fontFamily: 'Silkscreen, monospace' }
+        : { fontSize: 13, fill: 0x2f2418, wordWrap: true, wordWrapWidth: MAX_WIDTH, fontFamily: 'Silkscreen, monospace' },
     })
-    const w = Math.min(label.width, 150)
-    const h = label.height
+    if (kind === 'speak') {
+      let guard = 0
+      while (label.height > MAX_HEIGHT && displayText.length > 16 && guard < 40) {
+        displayText = displayText.slice(0, Math.max(16, displayText.length - 8)) + '…'
+        label.text = displayText
+        guard += 1
+      }
+    }
+    const w = Math.min(label.width, MAX_WIDTH)
+    const h = Math.min(label.height, MAX_HEIGHT)
     const padX = kind === 'speak' ? 9 : 7
     const padY = kind === 'speak' ? 6 : 4
     const bg = new Graphics()
     if (kind === 'speak') {
-      bg.roundRect(-padX, -h - padY, w + padX * 2, h + padY * 2, 9)
-        .fill({ color: 0xfffaf0, alpha: 0.97 })
-      bg.roundRect(-padX, -h - padY, w + padX * 2, h + padY * 2, 9)
-        .stroke({ width: 1.5, color: 0xc9a36a })
-      bg.poly([-6, -2, 6, -2, 0, 8], true).fill({ color: 0xfffaf0, alpha: 0.97 })
+      // 羊皮纸气泡：直角 + 深棕木边（修复问题 4：去现代圆角白框）
+      bg.roundRect(-padX, -h - padY, w + padX * 2, h + padY * 2, 3)
+        .fill({ color: 0xf2e4c8, alpha: 0.97 })
+      bg.roundRect(-padX, -h - padY, w + padX * 2, h + padY * 2, 3)
+        .stroke({ width: 2, color: 0x6b4a2a })
+      bg.poly([-6, -2, 6, -2, 0, 8], true).fill({ color: 0xf2e4c8, alpha: 0.97 })
+      bg.poly([-6, -2, 6, -2], true).stroke({ width: 2, color: 0x6b4a2a })
     } else {
-      const tint = kind === 'chip-faint' ? 0xe8e2d4 : 0xfdf3e0
-      bg.roundRect(-padX, -h - padY, w + padX * 2, h + padY * 2, (h + padY * 2) / 2)
-        .fill({ color: tint, alpha: 0.95 })
-      bg.roundRect(-padX, -h - padY, w + padX * 2, h + padY * 2, (h + padY * 2) / 2)
-        .stroke({ width: 1.2, color: 0xb98a52 })
-      if (kind === 'chip-faint') label.alpha = 0.75
+      // 木牌芯片（星露谷木牌按钮感）
+      const tint = kind === 'chip-faint' ? 0x8a6a48 : 0xa5713f
+      bg.roundRect(-padX, -h - padY, w + padX * 2, h + padY * 2, 3)
+        .fill({ color: tint, alpha: 0.96 })
+      bg.roundRect(-padX, -h - padY, w + padX * 2, h + padY * 2, 3)
+        .stroke({ width: 2, color: 0x5a3a1f })
+      if (kind === 'chip-faint') label.alpha = 0.8
     }
     const shadow = new Graphics()
-    shadow.roundRect(-padX + 2, -h - padY + 3, w + padX * 2, h + padY * 2, 9)
-      .fill({ color: 0x000000, alpha: 0.16 })
+    shadow.roundRect(-padX + 2, -h - padY + 3, w + padX * 2, h + padY * 2, 3)
+      .fill({ color: 0x000000, alpha: 0.18 })
     node.addChild(shadow)
     node.addChild(bg)
     label.anchor.set(0, 1)
@@ -535,10 +693,36 @@ export class TownRenderer {
       e.node.position.set(x, y)
       e.node.zIndex = y
       const dx = e.toX - e.fromX
-      if (Math.abs(dx) > 0.02) e.dir = dx > 0 ? 1 : -1
-      e.body.scale.x = e.dir
-      const bob = e.moving && e.t < 1 ? Math.abs(Math.sin(now / 85)) * 0.055 : 0
+      const dy = e.toY - e.fromY
+      const movingNow = e.moving && e.t < 1
+      if (Math.abs(dx) >= Math.abs(dy) && Math.abs(dx) > 0.02) {
+        e.dir = dx > 0 ? 1 : -1
+        e.animDir = 'left' // 向右走用 left 帧 + 水平镜像
+      } else if (Math.abs(dy) > 0.02) {
+        e.animDir = dy > 0 ? 'down' : 'up'
+      }
+      // 方向切换时换帧组（LPC walkcycle：9 帧/方向；帧 4 为站立）
+      const set = e.frames[e.animDir] ?? e.frames.down
+      const want = movingNow ? set[e.animFrame % 9] : set[4]
+      if (e.sprite.texture !== want) e.sprite.texture = want
+      // 走路帧循环（1..7 循环，~130ms/帧）
+      if (movingNow) {
+        e.animT += dt
+        if (e.animT > 130) {
+          e.animT = 0
+          e.animFrame = ((e.animFrame - 1 + 1) % 7) + 1
+        }
+      } else {
+        e.animFrame = 4
+        e.animT = 0
+      }
+      e.sprite.scale.x = e.dir * e.baseScale.v
+      e.sprite.scale.y = e.baseScale.v
+      const bob = movingNow ? Math.abs(Math.sin(now / 85)) * 0.04 : 0
       e.body.position.y = -bob
+      // 待机呼吸（修复问题 5：静止角色死板 → 轻微起伏），走路时归位
+      const breathe = movingNow ? 0 : Math.sin(now / 520) * 0.018
+      e.body.scale.y = 1 + breathe
       if (e.t >= 1) e.moving = false
     }
 
@@ -553,7 +737,7 @@ export class TownRenderer {
         this.bubbles.delete(key)
         continue
       }
-      let bottom = this.oy + (e.node.y - 1.02) * this.scale
+      let bottom = this.oy + (e.node.y - 1.48) * this.scale
       let offset = 0
       for (let i = items.length - 1; i >= 0; i -= 1) {
         const it = items[i]
@@ -580,11 +764,12 @@ export class TownRenderer {
         continue
       }
       item.node.alpha = 0.55 + 0.45 * Math.abs(Math.sin(now / 170))
-      item.node.position.set(this.ox + e.node.x * this.scale, this.oy + (e.node.y - 1.25) * this.scale)
+      item.node.position.set(this.ox + e.node.x * this.scale, this.oy + (e.node.y - 1.72) * this.scale)
     }
 
-    // 选中环
-    const selected = this.selectedId ? state.get('a:' + this.selectedId) : undefined
+    // 选中环（仅居民；玩家选中由 UI 侧处理）
+    const selected =
+      this.selected?.kind === 'agent' ? state.get('a:' + this.selected.id) : undefined
     if (selected) {
       const sx = this.ox + selected.node.x * this.scale
       const sy = this.oy + (selected.node.y - 0.3) * this.scale
@@ -595,6 +780,33 @@ export class TownRenderer {
       this.ring.visible = true
     } else {
       this.ring.visible = false
+    }
+
+    // NPC 旁操作弹框：跟随角色，浮在头顶上方
+    if (this.popup && this.popupKey) {
+      const e = state.get(this.popupKey)
+      if (!e) {
+        this.destroyPopup()
+      } else {
+        this.popup.position.set(
+          this.ox + e.node.x * this.scale,
+          this.oy + (e.node.y - 2.0) * this.scale,
+        )
+      }
+    }
+
+    // 聊天对象标记：头顶跳动的 💬
+    if (this.chatMark && this.chatTargetKey) {
+      const e = state.get(this.chatTargetKey)
+      if (!e) {
+        this.syncChatMark()
+      } else {
+        this.chatMark.alpha = 0.75 + 0.25 * Math.sin(now / 140)
+        this.chatMark.position.set(
+          this.ox + e.node.x * this.scale,
+          this.oy + (e.node.y - 1.66) * this.scale,
+        )
+      }
     }
 
     // 涟漪

@@ -14,9 +14,13 @@ const STATE_INTERVAL_MS = 250
 
 type DockTab = 'log' | 'play' | 'inject'
 
+// 选中类型区分居民/玩家（修复：点击玩家小人曾导致观察面板 404）
+export type Selected = { kind: 'agent' | 'player'; id: string }
+
 function App() {
   const [state, setState] = useState<TownState | null>(null)
-  const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null)
+  const [selected, setSelected] = useState<Selected | null>(null)
+  const [chatTargetId, setChatTargetId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [sideOpen, setSideOpen] = useState(true)
   const [dockOpen, setDockOpen] = useState(true)
@@ -45,6 +49,19 @@ function App() {
 
   const agents = state ? Object.values(state.agents) : []
   const weather = state ? String(state.facts.weather ?? '晴') : null
+  const chatTargetName = chatTargetId ? state?.agents[chatTargetId]?.name ?? null : null
+
+  // 点 NPC 弹框「聊天」：进入/退出定向聊天，并把控制台切到扮演角色页便于直接输入
+  const toggleChat = (id: string): void => {
+    setChatTargetId((prev) => {
+      const next = prev === id ? null : id
+      if (next) {
+        setSelected({ kind: 'agent', id: next })
+        setDockTab('play')
+      }
+      return next
+    })
+  }
 
   return (
     <div className="app">
@@ -78,18 +95,20 @@ function App() {
         <div className="stage">
           <GameView
             state={state}
-            selectedAgentId={selectedAgentId}
-            onSelectAgent={setSelectedAgentId}
+            selected={selected}
+            chatTargetId={chatTargetId}
+            onSelect={(id, kind) => setSelected({ kind, id })}
+            onChatAgent={toggleChat}
           />
         </div>
         {sideOpen && (
           <aside className="side">
             <AgentList
               agents={agents}
-              selectedAgentId={selectedAgentId}
-              onSelectAgent={setSelectedAgentId}
+              selected={selected}
+              onSelectAgent={(id) => setSelected({ kind: 'agent', id })}
             />
-            <ObservationPanel selectedAgentId={selectedAgentId} />
+            <ObservationPanel selected={selected} />
           </aside>
         )}
       </main>
@@ -108,7 +127,13 @@ function App() {
           </nav>
           <div className="dock-body">
             {dockTab === 'log' && <EventLog />}
-            {dockTab === 'play' && <PlayPanel />}
+            {dockTab === 'play' && (
+              <PlayPanel
+                chatTargetId={chatTargetId}
+                chatTargetName={chatTargetName}
+                onEndChat={() => setChatTargetId(null)}
+              />
+            )}
             {dockTab === 'inject' && <InjectionConsole />}
           </div>
         </div>

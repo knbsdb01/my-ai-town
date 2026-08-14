@@ -38,13 +38,16 @@ def test_load_valid_map(tmp_path):
     assert m["schema_version"] == 1
     assert m["world"] == {"width": 8, "height": 6}
     assert m["roads"] == [{"rect": [0.0, 2.0, 8.0, 1.0], "kind": "main"}]
-    assert m["plaza"] == {"center": [4.0, 3.0], "radius": 1.5}
+    assert m["plaza"] == {"rect": [2.5, 1.5, 3.0, 3.0]}  # 圆形写法自动换算为矩形
     assert m["ponds"] == [{"center": [1.0, 1.0], "radius": 0.8}]
     assert m["buildings"][0]["id"] == "cafe"
     assert m["buildings"][0]["name"] == "咖啡馆"
     assert m["buildings"][0]["rect"] == [0.2, 0.2, 2.0, 1.6]
     assert m["buildings"][0]["roof"] == "#c24f45"
     assert m["buildings"][0]["sign"] == "☕"
+    assert m["buildings"][0]["style"] == "gable"  # 缺省样式
+    assert m["buildings"][0]["door"] == "s"
+    assert m["farms"] == []
     assert m["lamps"] == [{"id": "l1", "pos": [4.0, 1.0]}]
     assert [d["kind"] for d in m["decor"]] == ["tree", "flower", "well", "bench"]
     # palette 覆盖 + 缺省兜底
@@ -149,3 +152,56 @@ def test_pos_out_of_bounds_raises(tmp_path):
     d["lamps"] = [{"id": "l1", "pos": [9.0, 1.0]}]  # 8 宽世界越界
     with pytest.raises(ValueError, match="pos 越界"):
         load_map(_write(tmp_path, d))
+
+
+def test_plaza_rect_form_farms_and_building_styles(tmp_path):
+    """矩形 plaza / farms / 建筑样式与门向字段的加载与校验。"""
+    d = dict(VALID)
+    d["plaza"] = {"rect": [1.0, 1.0, 2.0, 2.0]}
+    d["farms"] = [{"rect": [4.0, 4.0, 2.0, 2.0]}]
+    d["buildings"] = [
+        {"id": "shop", "rect": [0.2, 0.2, 2.0, 1.6], "style": "shop",
+         "door": "n", "chimney": True, "balcony": True},
+    ]
+    m = load_map(_write(tmp_path, d), width=8, height=6)
+    assert m["plaza"] == {"rect": [1.0, 1.0, 2.0, 2.0]}
+    assert m["farms"] == [{"rect": [4.0, 4.0, 2.0, 2.0]}]
+    b = m["buildings"][0]
+    assert b["style"] == "shop" and b["door"] == "n"
+    assert b["chimney"] is True and b["balcony"] is True and b["path"] is True
+
+
+def test_fountain_decor_kind_accepted(tmp_path):
+    d = dict(VALID)
+    d["decor"] = [{"kind": "fountain", "pos": [4.0, 3.0]}]
+    m = load_map(_write(tmp_path, d), width=8, height=6)
+    assert m["decor"] == [{"kind": "fountain", "pos": [4.0, 3.0]}]
+
+
+def test_invalid_building_style_raises(tmp_path):
+    d = dict(VALID)
+    d["buildings"] = [{"id": "x", "rect": [1.0, 1.0, 2.0, 2.0], "style": "castle"}]
+    with pytest.raises(ValueError, match="style 不支持"):
+        load_map(_write(tmp_path, d))
+
+
+def test_invalid_door_side_raises(tmp_path):
+    d = dict(VALID)
+    d["buildings"] = [{"id": "x", "rect": [1.0, 1.0, 2.0, 2.0], "door": "w"}]
+    with pytest.raises(ValueError, match="door 不支持"):
+        load_map(_write(tmp_path, d))
+
+
+def test_places_include_plaza_when_present(tmp_path):
+    """plaza 不再是死地点：有广场时 load_places 注册 Place("plaza")。"""
+    from engine.core.places import load_places
+    m = load_map(_write(tmp_path, VALID), width=8, height=6)
+    places = load_places(m)
+    assert "plaza" in places
+    assert places["plaza"].name == "广场"
+    assert places["plaza"].x == 4.0 and places["plaza"].y == 3.0
+    # 无广场的地图不注册 plaza
+    d = dict(VALID)
+    d["plaza"] = None
+    m2 = load_map(_write(tmp_path, d), width=8, height=6)
+    assert "plaza" not in load_places(m2)

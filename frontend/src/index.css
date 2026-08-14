@@ -1,18 +1,35 @@
+/* AI 小镇 · 星露谷风暖木 UI 主题（配色参考 Stardew Valley Color Palette，素材为 LPC 开放授权） */
+@font-face {
+  font-family: 'Press Start 2P';
+  src: url('/assets/PressStart2P.ttf') format('truetype');
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Silkscreen';
+  src: url('/assets/Silkscreen-Regular.ttf') format('truetype');
+  font-display: swap;
+}
+
 :root {
-  color-scheme: light;
-  --bg: #2a2333;
-  --panel: #fdf8ef;
-  --panel-2: #f6edd9;
-  --panel-3: #efe3c8;
-  --border: #e3d5b4;
-  --border-strong: #c9a36a;
-  --text: #3a2e1f;
-  --muted: #8a7a5c;
-  --accent: #c96a3a;
-  --accent-soft: #f4e3d0;
-  --green: #7f9c4e;
-  --danger: #b54b3a;
-  --danger-bg: #f8e4dd;
+  color-scheme: dark;
+  --bg: #241a10;
+  --bg-soft: #2d2014;
+  --panel: rgba(58, 38, 22, 0.94);
+  --panel-2: rgba(74, 50, 30, 0.92);
+  --panel-3: rgba(90, 62, 38, 0.88);
+  --border: rgba(216, 166, 78, 0.35);
+  --border-strong: rgba(216, 166, 78, 0.68);
+  --text: #f3e5c4;
+  --muted: #b89a6e;
+  --accent: #e3a94d;
+  --accent-soft: rgba(227, 169, 77, 0.14);
+  --green: #8ab34f;
+  --blue: #7fb0d6;
+  --danger: #d95f43;
+  --danger-bg: rgba(217, 95, 67, 0.16);
+  --pixel: 'Press Start 2P', 'Silkscreen', monospace;
+  --mono: 'Silkscreen', 'Consolas', monospace;
   font-family:
     system-ui,
     'Segoe UI',
@@ -37,7 +54,9 @@ body,
 }
 
 body {
-  background: var(--bg);
+  background:
+    radial-gradient(1200px 600px at 50% -10%, rgba(227, 169, 77, 0.08), transparent 60%),
+    var(--bg);
   color: var(--text);
 }
 
@@ -71,8 +90,14 @@ textarea {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #d8c8a4;
+  background: rgba(216, 166, 78, 0.4);
   border-radius: 6px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(216, 166, 78, 0.6);
   border: 2px solid transparent;
   background-clip: content-box;
 }

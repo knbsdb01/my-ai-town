@@ -37,6 +37,18 @@ export const zh = {
   observation: {
     tokens: 'tokens',
   },
+  chat: {
+    start: '💬 聊天',
+    end: '💬 结束聊天',
+    endChat: '结束聊天',
+    chattingWith: '正在与 {name} 定向聊天（发言只对 TA 说）…',
+  },
+  relations: {
+    title: '关系',
+    empty: '（还没跟任何人打过交道）',
+    exchanges: '交流 {n} 次',
+    affinity: '好感度 {v}',
+  },
   needs: {
     energy: '体力',
     satiety: '饱腹',

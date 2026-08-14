@@ -113,15 +113,17 @@ export class WeatherFX {
     const w = this.worldW
     const h = this.worldH
     if (this.cloudAlpha <= 0) return
+    // 修复问题 5：旧云影 alpha 0.12-0.16 的深色大椭圆在阴雨天像「移动的大色块」；
+    // 改为更淡（≤0.05）且更小的多层云斑，保留氛围但不再显眼。
     const base = 0x1c2430
     const spots: Array<[number, number, number]> = [
-      [w * 0.2, h * 0.22, 3.4],
-      [w * 0.62, h * 0.12, 4.6],
-      [w * 0.85, h * 0.7, 3.8],
+      [w * 0.2, h * 0.22, 2.6],
+      [w * 0.62, h * 0.12, 3.2],
+      [w * 0.85, h * 0.7, 2.8],
     ]
     spots.forEach(([x, y, r], i) => {
-      this.clouds.ellipse(x, y, r, r * 0.42).fill({ color: base, alpha: 0.16 * this.cloudAlpha })
-      this.clouds.ellipse(x + r * 0.7, y - r * 0.18, r * 0.55, r * 0.3).fill({ color: base, alpha: 0.12 * this.cloudAlpha })
+      this.clouds.ellipse(x, y, r, r * 0.4).fill({ color: base, alpha: 0.05 * this.cloudAlpha })
+      this.clouds.ellipse(x + r * 0.7, y - r * 0.18, r * 0.55, r * 0.28).fill({ color: base, alpha: 0.04 * this.cloudAlpha })
       this.cloudXs[i] = x
     })
   }

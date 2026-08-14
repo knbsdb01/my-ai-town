@@ -296,6 +296,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
     from engine.core.map_content import load_map
     from engine.llm.config import load_dotenv
     from engine.llm.logged import LoggedLLMClient
+    from engine.memory.store import MemoryStore
     from engine.server import TownRuntime, serve
     from engine.town import Town
 
@@ -328,8 +329,23 @@ def cmd_serve(args: argparse.Namespace) -> int:
     town = Town(world=world, clock=clock)
     for a in agents:
         town.add_agent(a)
+    # 默认天气：NPC 环境感知需要（时间每 tick 自动注入感知；天气可由注入台/API 覆盖）。
+    town.facts.setdefault("weather", "sunny")
     cmds = CommandHandler(town, bus)
     llm = LoggedLLMClient(raw, bus, model=model)
+
+    # 每角色独立记忆存储（修复问题 4）：启动时恢复 <agent_id>.json（存在才覆盖种子记忆）。
+    memory_store = MemoryStore(args.memories_dir) if args.memories_dir else None
+    if memory_store is not None:
+        restored = [a.agent_id for a in agents if memory_store.restore(a)]
+        if restored:
+            print(f"memory store: restored {len(restored)} agents from {args.memories_dir} "
+                  f"({', '.join(restored)})", file=sys.stderr)
+        # 恢复后校准睡眠状态（修复）：存档的 sleep_start_tick 来自旧时钟（重启后 tick 归零），
+        # 直接沿用会导致「tick 差为负 → 永不醒」。
+        for a in agents:
+            if a.sleeping and a.sleep_start_tick > clock.tick:
+                a.sleep_start_tick = 0
 
     bus.emit(Event(type=EventType.SYSTEM_START, payload={
         "serve": True, "agents": [a.agent_id for a in agents], "llm": model,
@@ -338,7 +354,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
     runtime = TownRuntime(agents=agents, world=world, clock=clock, llm=llm, bus=bus,
                           tick_interval=args.tick_interval, town=town, cmds=cmds,
                           map_content=map_content, world_context=world_context,
-                          content_path=args.content)
+                          content_path=args.content, memory_store=memory_store)
     runtime.start()
     server = serve(runtime, host=args.host, port=args.port, static_dir=args.static_dir)
     static_note = "on" if args.static_dir and os.path.isdir(args.static_dir) else "off (dir missing)"
@@ -429,7 +445,8 @@ def build_parser() -> argparse.ArgumentParser:
     p3.add_argument("--k", type=int, default=3)
     p3.add_argument("--real-llm", action="store_true")
     p3.add_argument("--reflect-threshold", type=float, default=20.0)
-    p3.add_argument("--plan-every", type=int, default=6)
+    p3.add_argument("--plan-every", type=int, default=288,
+                    help="日计划触发间隔（tick）；默认 288 ≈ 一天（300s/tick）")
     p3.add_argument("--tick-token-limit", type=int, default=None)
     p3.add_argument("--total-token-limit", type=int, default=None)
     p3.set_defaults(func=cmd_run3)
@@ -449,6 +466,8 @@ def build_parser() -> argparse.ArgumentParser:
     sv.add_argument("--events", default="data/serve.jsonl")
     sv.add_argument("--static-dir", default="frontend/dist",
                     help="静态资源目录（不存在则跳过静态托管，纯 API）")
+    sv.add_argument("--memories-dir", default="data/memories",
+                    help="每角色记忆/对话文件目录（修复问题 4；传空串禁用持久化）")
     sv.set_defaults(func=cmd_serve)
 
     return p

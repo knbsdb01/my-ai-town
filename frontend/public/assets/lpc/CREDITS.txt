@@ -1,0 +1,33 @@
+LPC（Liberated Pixel Cup）素材署名清单
+=========================================
+
+本项目 UI 采用 LPC 开放授权素材（星露谷同类 16-bit 暖色农场像素风）。
+许可证：CC-BY 3.0 / CC-BY-SA 3.0 / GPL 3.0（详见各包 CREDITS）。本文件即署名汇总。
+
+1. "Liberated Pixel Cup (LPC) Base Assets (sprites & map tiles)"
+   Lanea Zimmerman (Sharm) 等
+   CC-BY 3.0 / CC-BY-SA 3.0 / GPL 3.0
+   https://opengameart.org/content/liberated-pixel-cup-lpc-base-assets-sprites-map-tiles
+   使用：grass/grassalt/water/dirt/treetop/country/house/bridges 等 tile、
+   male_walkcycle/female_walkcycle/male_pants 角色走路动画。
+
+2. "[LPC] Farming tilesets, magic animations and UI elements"
+   Daniel Eddeland (Daneeklu)
+   CC-BY-SA 3.0 / GPL 3.0
+   https://opengameart.org/content/lpc-farming-tilesets-magic-animations-and-ui-elements
+   使用：plowed_soil/wheat/youngwheat/fence/tallgrass/plants/farming_fishing/sand 等农田 tile。
+
+3. "[LPC] Farm"
+   bluecarrot16, TheraHedwig, Ivan Voirol
+   CC-BY 4.0（基于 Slates 等，详见 .assetwork/lpc/farm/lpc-farm/CREDITS-farm.txt）
+   https://opengameart.org/content/lpc-farm
+   使用：barn（谷仓）。
+
+4. "[LPC] Crops"
+   Daniel Eddeland (Daneeklu) 等
+   CC-BY-SA 3.0 / GPL 3.0
+   https://opengameart.org/content/lpc-crops
+   使用：crops（作物）。
+
+（星露谷物语 Stardew Valley 为 ConcernedApe 版权资产，本项目未使用其任何素材，
+仅参考其同类美术风格与配色思路。）

@@ -77,6 +77,14 @@ export interface MapBuilding {
   roof: string
   wall: string
   sign: string | null
+  /** gable（人字顶）| flat（平顶）| shop（雨棚店面） */
+  style?: string
+  /** 门向：s（南，默认）| n（北）——决定门前小路方向 */
+  door?: string
+  chimney?: boolean | null
+  balcony?: boolean
+  /** 是否画门前小路（默认 true） */
+  path?: boolean
 }
 
 export interface MapContent {
@@ -84,7 +92,8 @@ export interface MapContent {
   world: { width: number; height: number }
   palette: Record<string, string>
   roads: { rect: number[]; kind: string }[]
-  plaza: { center: number[]; radius: number } | null
+  plaza: { rect: number[] } | null
+  farms: { rect: number[] }[]
   ponds: { center: number[]; radius: number }[]
   buildings: MapBuilding[]
   lamps: { id: string; pos: number[] }[]
@@ -199,6 +208,14 @@ export interface AgentNeeds {
   sleeping: boolean
 }
 
+/** NPC 对某位他人（居民或玩家）的定向好感 */
+export interface RelationState {
+  name: string
+  affinity: number
+  exchanges: number
+  first_met_tick: number
+}
+
 export interface AgentDetail {
   id: string
   name: string
@@ -213,7 +230,16 @@ export interface AgentDetail {
   profession: string
   workplace: string
   interests: string[]
+  relations: Record<string, RelationState>
   memories: MemoryEntry[]
+  conversation_messages?: ConversationMessage[]
+}
+
+/** 活跃对话中的一条消息（后端 messages_of 返回） */
+export interface ConversationMessage {
+  speaker: string
+  text: string
+  conversation_id: string
 }
 
 export function fetchAgent(id: string): Promise<AgentDetail> {
@@ -271,6 +297,8 @@ export interface InputPayload {
   text?: string
   x?: number
   y?: number
+  /** 定向发言对象（NPC 的 agent id）：点 NPC 聊天时带上，NPC 明确知道你在跟它说话 */
+  target_id?: string
 }
 
 export function sendInput(payload: InputPayload): Promise<CommandResponse> {

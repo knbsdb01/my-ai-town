@@ -1,6 +1,7 @@
 """tick 循环：serial 与 LLM 并发两个版本（agent 间并发、单 agent 内串行）。"""
 from __future__ import annotations
 
+import math
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
@@ -24,12 +25,59 @@ def _context(clock: Clock, agent: Agent) -> dict[str, Any]:
     }
 
 
-def _perceive_retrieve(agent: Agent, world: World, bus: EventBus, clock: Clock, k: int, world_facts: dict | None = None):
+# 天气事实值 → 中文描述（zh agent 的感知用；en agent 保留英文原文）。
+_WEATHER_ZH = {
+    "sunny": "晴天", "clear": "晴", "cloudy": "多云", "rainy": "下雨",
+    "snowy": "下雪", "thunderstorm": "雷雨", "storm": "暴风雨",
+}
+
+
+def _time_observation(game_seconds: float, language: str) -> str:
+    """游戏内时间感知条目：zh 用时段+时分，en 用 HH:MM。"""
+    hour = int(game_seconds % 86400) // 3600
+    minute = int(game_seconds % 3600) // 60
+    if language == "en":
+        return f"It is {hour:02d}:{minute:02d}."
+    if hour >= 23 or hour < 5:
+        period = "深夜"
+    elif hour < 8:
+        period = "早晨"
+    elif hour < 12:
+        period = "上午"
+    elif hour < 14:
+        period = "中午"
+    elif hour < 18:
+        period = "下午"
+    else:
+        period = "傍晚"
+    return f"现在是{period}{hour}点{minute:02d}分。"
+
+
+def _weather_observation(weather: Any, language: str) -> str | None:
+    """天气感知条目：zh 翻译成中文描述；未知值原样英文。"""
+    if not isinstance(weather, str) or not weather.strip():
+        return None
+    if language == "zh":
+        return f"外面的天气是{_WEATHER_ZH.get(weather.lower(), weather)}。"
+    return f"It is {weather} outside."
+
+
+def _perceive_retrieve(agent: Agent, world: World, bus: EventBus, clock: Clock, k: int,
+                       world_facts: dict | None = None, places: dict | None = None):
     obs = agent.perceive(world)
-    # W2-5：天气注入感知——perceive 之后若 world_facts 含 weather，把天气追加进 obs，
-    # 使其进入 agent.perceive 事件 payload（可观测）并参与后续检索 query。
+    # 环境感知（时间/天气/附近地点）：让 NPC 对时间、天气等外在信息有真实感知。
+    # 时间始终注入；天气取 world_facts（神视角/注入台设置）；附近地点在 2.0 格内提示。
+    obs.append(_time_observation(clock.game_seconds, agent.language))
     if world_facts and "weather" in world_facts:
-        obs.append(f"It is {world_facts['weather']} outside.")
+        weather_obs = _weather_observation(world_facts["weather"], agent.language)
+        if weather_obs:
+            obs.append(weather_obs)
+    if places:
+        for pid, p in places.items():
+            d = math.hypot(agent.x - p.x, agent.y - p.y)
+            if d <= 2.0:
+                obs.append(f"我在{p.name}附近（约{d:.0f}步）。" if agent.language == "zh"
+                           else f"I am near {p.name} (about {d:.0f} steps away).")
     bus.emit(Event(
         type=EventType.AGENT_PERCEIVE,
         severity="debug",

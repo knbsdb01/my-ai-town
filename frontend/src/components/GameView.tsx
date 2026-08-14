@@ -6,26 +6,37 @@ import { TownRenderer } from '../render/town'
 const LOCAL_PLAYER = 'player-1'
 const KEY_STEP = 0.7
 const MOVE_INTERVAL_MS = 200
-const DEFAULT_POS = { x: 10, y: 10 }
+const DEFAULT_POS = { x: 10, y: 7 }
 const WORLD = 20
+// 定向聊天：距离 NPC 多近算「走到旁边」（进入可聊距离）
+const CHAT_REACH = 1.3
+
+import type { Selected } from '../App'
 
 interface GameViewProps {
   state: TownState | null
-  selectedAgentId: string | null
-  onSelectAgent: (id: string) => void
+  selected: Selected | null
+  /** 当前聊天对象（NPC id）：设置后角色自动走向该 NPC */
+  chatTargetId: string | null
+  onSelect: (id: string, kind: 'agent' | 'player') => void
+  onChatAgent: (id: string) => void
 }
 
 function clampWorld(v: number): number {
   return Math.min(WORLD - 1, Math.max(0, v))
 }
 
-export function GameView({ state, selectedAgentId, onSelectAgent }: GameViewProps) {
+export function GameView({ state, selected, chatTargetId, onSelect, onChatAgent }: GameViewProps) {
   const hostRef = useRef<HTMLDivElement | null>(null)
   const rendererRef = useRef<TownRenderer | null>(null)
   const stateRef = useRef<TownState | null>(null)
-  const onSelectRef = useRef(onSelectAgent)
+  const onSelectRef = useRef(onSelect)
+  const onChatAgentRef = useRef(onChatAgent)
+  const chatTargetRef = useRef<string | null>(null)
   stateRef.current = state
-  onSelectRef.current = onSelectAgent
+  onSelectRef.current = onSelect
+  onChatAgentRef.current = onChatAgent
+  chatTargetRef.current = chatTargetId
 
   useEffect(() => {
     const host = hostRef.current
@@ -44,8 +55,9 @@ export function GameView({ state, selectedAgentId, onSelectAgent }: GameViewProp
     }
 
     const renderer = new TownRenderer(host, {
-      onSelectAgent: (id) => onSelectRef.current(id),
+      onSelectAgent: (id, kind) => onSelectRef.current(id, kind),
       onGroundClick: moveLocal,
+      onChatAgent: (id) => onChatAgentRef.current(id),
     })
     // 调试句柄：无头测试可逐层开关定位渲染问题
     ;(window as unknown as Record<string, unknown>).__town = renderer
@@ -53,6 +65,13 @@ export function GameView({ state, selectedAgentId, onSelectAgent }: GameViewProp
     void fetchMap()
       .then((m) => renderer.setMap(m))
       .catch(() => renderer.setMap(null))
+
+    // 修复：玩家初始不可见——挂载时上报一次出生点，把玩家落成世界实体（后端 players 为空时）。
+    // 后端 _player_move 幂等（已存在则移动），若服务端已登记玩家位置则只是原地刷新。
+    const initial = stateRef.current?.players?.[LOCAL_PLAYER]
+    if (!initial) {
+      moveLocal(DEFAULT_POS.x, DEFAULT_POS.y)
+    }
 
     const closeStream = streamEvents((ev: StreamEvent) => renderer.pushEvent(ev))
 
@@ -87,11 +106,22 @@ export function GameView({ state, selectedAgentId, onSelectAgent }: GameViewProp
       if (held.has('right')) dx += 1
       if (held.has('up')) dy -= 1
       if (held.has('down')) dy += 1
-      if (dx === 0 && dy === 0) return
-      // 对角移动归一化，保持速度一致
-      const len = dx !== 0 && dy !== 0 ? Math.SQRT2 : 1
       const s = stateRef.current
       const p = s?.players?.[LOCAL_PLAYER] ?? DEFAULT_POS
+      if (dx === 0 && dy === 0) {
+        // 定向聊天：自动走到 NPC 旁边（手动按键优先）
+        const targetId = chatTargetRef.current
+        const npc = targetId ? s?.agents[targetId] : undefined
+        if (npc) {
+          const d = Math.hypot(npc.x - p.x, npc.y - p.y)
+          if (d > CHAT_REACH) {
+            moveLocal(p.x + ((npc.x - p.x) / d) * KEY_STEP, p.y + ((npc.y - p.y) / d) * KEY_STEP)
+          }
+        }
+        return
+      }
+      // 对角移动归一化，保持速度一致
+      const len = dx !== 0 && dy !== 0 ? Math.SQRT2 : 1
       moveLocal(p.x + (dx * KEY_STEP) / len, p.y + (dy * KEY_STEP) / len)
     }, MOVE_INTERVAL_MS)
 
@@ -113,8 +143,12 @@ export function GameView({ state, selectedAgentId, onSelectAgent }: GameViewProp
   }, [state])
 
   useEffect(() => {
-    rendererRef.current?.select(selectedAgentId)
-  }, [selectedAgentId])
+    rendererRef.current?.select(selected)
+  }, [selected])
+
+  useEffect(() => {
+    rendererRef.current?.setChatTarget(chatTargetId)
+  }, [chatTargetId])
 
   return <div ref={hostRef} className="game-view" />
 }

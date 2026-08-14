@@ -30,6 +30,8 @@ class EventType:
     AGENT_ACT = "agent.act"
     AGENT_SPEAK = "agent.speak"
     AGENT_SLEEP = "agent.sleep"  # payload={"sleeping": bool}：入睡 True / 醒来 False
+    # 对话状态机（第 1 批）：payload={"status": started|ended|promoted, "conversation_id", ...}
+    AGENT_CONVERSATION = "agent.conversation"
 
     # llm
     LLM_REQUEST = "llm.request"

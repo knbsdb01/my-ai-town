@@ -171,7 +171,8 @@ def test_real_event_stream_returns_unit_metrics_and_counts(tmp_path):
         ])
         for _ in range(2):
             clock.advance()
-            world_tick_interactive(agents, world, bus, llm, clock)
+            # speak_cooldown=0：本测试验证 metrics 计数，主动发言冷却由 test_interaction 专测
+            world_tick_interactive(agents, world, bus, llm, clock, speak_cooldown=0)
 
     m = compute_metrics(collected)
     for k in ("relation_density", "diffusion_rate", "dialogue_relevance", "behavior_consistency"):

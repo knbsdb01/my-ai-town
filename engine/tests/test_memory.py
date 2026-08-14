@@ -9,6 +9,20 @@ def test_lexical_relevance_disjoint_zero():
     assert lexical_relevance("abc", "xyz") == 0.0
 
 
+def test_lexical_relevance_chinese_semantically_related():
+    """修复验收：中文语义相关句不再恒为 0（此前「昨晚下了一场大雨」vs
+    「雨水打湿了地面」= 0.0000，检索对中文失效）。"""
+    r = lexical_relevance("昨晚下了一场大雨", "雨水打湿了地面")
+    assert r > 0.0
+    assert r <= 1.0
+    # 同主题句子应显著高于无关句子
+    related = lexical_relevance("昨晚下了一场大雨", "这场雨下得真大")
+    unrelated = lexical_relevance("昨晚下了一场大雨", "奶酪星球旅行归来")
+    assert related > unrelated
+    # 完全无关仍是 0
+    assert lexical_relevance("甲乙丙丁", "xyz123") == 0.0
+
+
 def test_retrieve_ranks_relevant_higher():
     ms = MemoryStream()
     ms.add(Memory("isabella likes cheese", 0, 0, importance=5.0))

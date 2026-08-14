@@ -5,7 +5,14 @@ import { zh } from '../zh'
 
 const LOCAL_PLAYER = 'player-1'
 
-export function PlayPanel() {
+interface PlayPanelProps {
+  /** 当前聊天对象（NPC id），来自点击 NPC 弹框的「聊天」；null = 普通广播发言 */
+  chatTargetId: string | null
+  chatTargetName: string | null
+  onEndChat: () => void
+}
+
+export function PlayPanel({ chatTargetId, chatTargetName, onEndChat }: PlayPanelProps) {
   // 本地玩家快捷发言
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
@@ -27,7 +34,14 @@ export function PlayPanel() {
     setResult(null)
     setError(null)
     try {
-      const res = await sendInput({ kind: 'player', source_id: LOCAL_PLAYER, action: 'speak', text: text.trim() })
+      // 定向聊天：带上 target_id，NPC 明确知道你在跟它说话（必回应强提示）
+      const res = await sendInput({
+        kind: 'player',
+        source_id: LOCAL_PLAYER,
+        action: 'speak',
+        text: text.trim(),
+        target_id: chatTargetId ?? undefined,
+      })
       setResult(JSON.stringify(res, null, 2))
       setText('')
     } catch (err) {
@@ -62,10 +76,19 @@ export function PlayPanel() {
   return (
     <section className="play-panel">
       <div className="play-body">
-        <div className="play-hint">
-          🎮 以 <b>{LOCAL_PLAYER}</b> 的身份游玩：WASD / 方向键移动 · 点击地面行走 ·
-          发言可被 6 格内的居民听到并回应。
-        </div>
+        {chatTargetId && chatTargetName ? (
+          <div className="play-chat-bar">
+            <span className="play-chat-name">💬 {zh.chat.chattingWith.replace('{name}', chatTargetName)}</span>
+            <button className="btn-ghost" onClick={onEndChat}>
+              {zh.chat.endChat}
+            </button>
+          </div>
+        ) : (
+          <div className="play-hint">
+            🎮 以 <b>{LOCAL_PLAYER}</b> 的身份游玩：WASD / 方向键移动 · 点击地面行走 ·
+            发言可被 6 格内的居民听到并回应。点击居民选「💬 聊天」可走到 TA 身旁定向聊天。
+          </div>
+        )}
         <div className="play-speak-row">
           <input
             value={text}
@@ -73,7 +96,11 @@ export function PlayPanel() {
             onKeyDown={(e) => {
               if (e.key === 'Enter') void speak()
             }}
-            placeholder="说点什么，让小镇听见…"
+            placeholder={
+              chatTargetName
+                ? `对 ${chatTargetName} 说点什么…`
+                : '说点什么，让小镇听见…'
+            }
           />
           <button className="btn" onClick={() => void speak()} disabled={busy}>
             {busy ? '发送中…' : '发言'}
