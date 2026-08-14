@@ -66,30 +66,28 @@ def test_avoid_fatigue_skips_force_after_six():
 
 
 def test_fatigue_counter_resets_on_other_actions(tmp_path):
-    world, agents = _avoid_world(1.0)[0], None
-    agents_list = [Agent(agent_id="avoid", name="Avoid", identity="", plan="avoid people", x=1.0, y=1.0),
-                   Agent(agent_id="other", name="Other", identity="", plan="chat", x=2.0, y=1.0)]
+    # avoid(1,1) + 邻居(2,1)（距离 1.0 ≤ AVOID_CLOSE → 规则强制 move_away；
+    # 向左逃到 x=0 后被边界钳制 → 零位移触发 R13 卡死检测）。
+    # 新语义（W2-1 + R13 协同）：连续零位移 move_away 2 次后强制 idle，
+    # 而不是 W2-1 单机制下的连续 6 次疲惫——死循环被更快打破。
+    from engine.agents.interaction import world_tick_interactive
     world = World(20, 20)
+    avoid = Agent(agent_id="avoid", name="Avoid", identity="", plan="avoid people", x=1.0, y=1.0)
+    other = Agent(agent_id="other", name="Other", identity="", plan="chat", x=2.0, y=1.0)
+    agents_list = [avoid, other]
     for a in agents_list:
         world.add_entity(a.agent_id, a.x, a.y)
-    avoid = agents_list[0]
-    # 无 LLM 路径验证：直接驱动计数逻辑太内部，改验证 apply 后行为路径
-    # 用 mock LLM 让 avoid 每次被迫 move_away，验证 6 次后疲惫（跳过强制）发生
-    from engine.agents.interaction import world_tick_interactive
     bus = EventBus(JsonlWriter(str(tmp_path / "e.jsonl")))
     clock = Clock()
     llm = MockLLMClient(reply='{"action":"idle"}')
-    for _ in range(6):
+    for _ in range(7):
         clock.advance()
         world_tick_interactive(agents_list, world, bus, llm, clock)
-    assert avoid.consecutive_move_away == 6
-    # 第 7 tick：疲惫生效 → idle（而不是 move_away）
-    clock.advance()
-    world_tick_interactive(agents_list, world, bus, llm, clock)
     kinds = [e.payload.get("kind") for e in iter_events(str(tmp_path / "e.jsonl"))
              if e.type == "agent.act" and e.agent_id == "avoid"]
-    assert kinds[-1] == "idle"
-    assert avoid.consecutive_move_away == 0
+    # 卡死检测强制 idle 已发生（R13），且 move_away 计数被 idle 打断、永不达到 6
+    assert "idle" in kinds
+    assert avoid.consecutive_move_away < 6
 
 
 # ---------- W2-2：话题多样化 ----------

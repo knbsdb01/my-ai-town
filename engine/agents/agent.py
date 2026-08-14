@@ -28,10 +28,23 @@ class Agent:
     heard: list[str] = field(default_factory=list)  # 本 tick 听到的他人话语
     recent_speech: list[str] = field(default_factory=list)  # 最近发言（反重复，最多 3 条）
     consecutive_move_away: int = 0  # 连续 move_away 计数（疲惫效应：>=6 跳过 avoid 强制）
+    last_move_target: str | None = None  # 上次 move 的目标（追逐疲劳用）
+    consecutive_same_target: int = 0  # 连续朝同一目标 move 的 tick 数
+    chase_fatigue: bool = False  # 本 tick 被强制放弃追逐（一次性标记，decide 事件可归因）
+    stuck_ticks: int = 0  # move_away 零位移连续计数（卡死检测：>=2 强制 idle）
 
     def perceive(self, world: World, radius: float = PERCEIVE_RADIUS) -> list[str]:
-        """感知：自身位置 + 邻近实体 + 本 tick 听到的他人话语（听一次后清空）。"""
+        """感知：自身位置 + 小镇尺寸与边界提示 + 邻近实体 + 本 tick 听到的他人话语（听一次后清空）。"""
         obs = [f"I am {self.name} at ({self.x:.1f}, {self.y:.1f})."]
+        obs.append(f"The town is {world.width}x{world.height}.")
+        if self.y > world.height - 0.6:
+            obs.append("You are near the southern edge of town; you cannot go further that way.")
+        elif self.y < 0.6:
+            obs.append("You are near the northern edge of town; you cannot go further that way.")
+        if self.x > world.width - 0.6:
+            obs.append("You are near the eastern edge of town; you cannot go further that way.")
+        elif self.x < 0.6:
+            obs.append("You are near the western edge of town; you cannot go further that way.")
         for eid, _pos, dist in world.neighbors(self.x, self.y, radius):
             if eid == self.agent_id:
                 continue

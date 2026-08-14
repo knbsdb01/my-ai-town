@@ -64,6 +64,19 @@ def build_action_prompt(agent: Agent, obs: list[str], memories) -> str:
         "If your last two lines were about the same topic, switch to a different one — "
         "ask about the other person, mention something you just perceived, or act on your goal."
     )
+    # R13-1 追逐疲劳提示：连续朝同一目标无进展时引导放弃（硬规则在 1c 门控段，>=6 强制 idle）
+    if agent.consecutive_same_target >= 3 and agent.last_move_target:
+        lines.append(
+            f"You have been moving toward {agent.last_move_target} for "
+            f"{agent.consecutive_same_target} ticks with no visible progress. "
+            "Consider giving up, switching targets, or doing something else."
+        )
+    # R13-2 卡死提示：上次 move_away 未移动时引导换方向或停下
+    if agent.stuck_ticks == 1:
+        lines.append(
+            "You are stuck: your last attempt to move away did not change your position. "
+            "Try a different direction or stop and idle."
+        )
     lines.append(
         "Choose ONE action. Reply with JSON only, one of:\n"
         '  {"action":"move","target":"<agent_id>"}\n'
@@ -216,40 +229,76 @@ def world_tick_interactive(
     # 1c) 串行门控：结果按原 agent 顺序映射回，apply_interaction_rules 保持串行、顺序确定
     #     （世界坐标尚未被本 tick 的移动改变，决策后立刻门控得到最终动作）。
     #     先记下原始 speak 意图：被门控为 move/move_away 时也要保留文本（反重复 + 观察痕迹）。
+    #     R13 疲劳强制优先级高于 avoid 门控（r13-spec-fatigue.md）：directive > 预算耗尽 >
+    #     疲劳/卡死强制 idle > avoid 分层门控 > 原动作。
     gated = []
     for (a, obs, scored), action in zip(prepared, decisions):
         was_speak = action.kind == "speak"
         intent_text = action.text if was_speak else None
         action = apply_interaction_rules(action, a, world, agents)
+        forced = None
+        if (action.kind == "move" and action.target == a.last_move_target
+                and a.consecutive_same_target >= 6):
+            # R13-1 追逐疲劳硬规则：连续 6 tick 追同一目标无进展 → 强制放弃（idle）
+            a.chase_fatigue = True
+            forced = "chase"
+            action = Action(kind="idle")
+        elif action.kind == "move_away" and a.stuck_ticks >= 2:
+            # R13-2 卡死强制 idle：move_away 零位移累计 2 tick → 停下歇脚
+            forced = "stuck"
+            action = Action(kind="idle")
         gated_from_speak = was_speak and action.kind != "speak"
-        gated.append((a, obs, scored, action, gated_from_speak, intent_text))
+        gated.append((a, obs, scored, action, gated_from_speak, intent_text, forced))
 
     # phase 2: 应用动作 + 记录言语
     utterances = []  # (speaker, target, text)
-    for a, obs, scored, action, gated_from_speak, intent_text in gated:
+    for a, obs, scored, action, gated_from_speak, intent_text, forced in gated:
         # 疲惫效应计数：应用 move_away 后 +1，其他动作清零（W2-1 打破连续逃离死循环）。
         if action.kind == "move_away":
             a.consecutive_move_away += 1
         else:
             a.consecutive_move_away = 0
+        # R13-1 追逐计数：move 同目标 +1；目标变化重记；其他动作清零。
+        if action.kind == "move" and action.target:
+            if action.target == a.last_move_target:
+                a.consecutive_same_target += 1
+            else:
+                a.last_move_target = action.target
+                a.consecutive_same_target = 1
+        else:
+            a.consecutive_same_target = 0
         decide_payload = {
             "decision": action.text or action.kind, "action_kind": action.kind,
             "target": action.target, "memories_used": [s.memory.description for s in scored],
         }
+        if forced == "chase":
+            decide_payload["chase_fatigue"] = True
+            decide_payload["target"] = a.last_move_target
+            a.chase_fatigue = False
+        if forced == "stuck":
+            decide_payload["stuck_forced_idle"] = True
         if gated_from_speak:
             decide_payload["gated_from_speak"] = True
             decide_payload["intent"] = intent_text
         bus.emit(Event(type=EventType.AGENT_DECIDE, payload=decide_payload, **_context(clock, a)))
         if action.kind == "move" and action.target and world.contains(action.target):
             move_toward(a, action.target, world, move_step)
+            a.stuck_ticks = 0
             bus.emit(Event(type=EventType.AGENT_ACT, payload={"action": f"move toward {action.target}", "kind": "move", "position": [a.x, a.y]}, **_context(clock, a)))
             a.memory.add(Memory(description=f"{a.name} moved toward {action.target}.", created_tick=clock.tick, last_access_tick=clock.tick, importance=1.0))
         elif action.kind == "move_away":
+            bx, by = a.x, a.y
             move_away(a, world, agents, move_step)
+            # R13-2 卡死检测：位移 < 1e-6 视为撞墙/边界空转
+            if abs(a.x - bx) < 1e-6 and abs(a.y - by) < 1e-6:
+                a.stuck_ticks += 1
+            else:
+                a.stuck_ticks = 0
             bus.emit(Event(type=EventType.AGENT_ACT, payload={"action": "move away", "kind": "move_away", "position": [a.x, a.y]}, **_context(clock, a)))
             a.memory.add(Memory(description=f"{a.name} moved away from others.", created_tick=clock.tick, last_access_tick=clock.tick, importance=1.0))
         elif action.kind == "speak":
             text = action.text
+            a.stuck_ticks = 0
             bus.emit(Event(type=EventType.AGENT_SPEAK, conversation_id=None, payload={"speaker": a.name, "text": text}, **_context(clock, a)))
             utterances.append((a, action.target, text))
             a.memory.add(Memory(description=f"{a.name} said: '{text}'", created_tick=clock.tick, last_access_tick=clock.tick, importance=5.0))
@@ -257,6 +306,7 @@ def world_tick_interactive(
             if len(a.recent_speech) > 3:
                 a.recent_speech.pop(0)
         else:
+            a.stuck_ticks = 0
             bus.emit(Event(type=EventType.AGENT_ACT, payload={"action": "idle", "kind": "idle"}, **_context(clock, a)))
             a.memory.add(Memory(description=f"{a.name} idled.", created_tick=clock.tick, last_access_tick=clock.tick, importance=2.0))
         # 被门控的 speak 意图同样记入 recent_speech，让「Do NOT repeat」对远距/被覆盖的台词生效
@@ -274,3 +324,6 @@ def world_tick_interactive(
             d = sp.distance(world.position(a.agent_id))
             if a.agent_id == target or d <= speak_radius:
                 a.heard.append(f"{speaker.name} said: '{text}'")
+                # R13-1：对方开口回应 → 追逐有成效，清零连续追逐计数
+                if a.last_move_target == speaker.agent_id:
+                    a.consecutive_same_target = 0
