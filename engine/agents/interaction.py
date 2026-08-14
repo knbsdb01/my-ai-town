@@ -51,6 +51,8 @@ def parse_action(raw: str) -> Action:
 
 def build_action_prompt(agent: Agent, obs: list[str], memories) -> str:
     lines = [f"You are {agent.name}. {agent.identity}", f"Your current goal: {agent.plan}"]
+    if agent.daily_goals:
+        lines.append("Today's plan: " + " ".join(f"{i}) {g}" for i, g in enumerate(agent.daily_goals, 1)))
     lines.append("What you perceive now:")
     lines += [f"- {o}" for o in obs]
     lines.append("Relevant memories:")

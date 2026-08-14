@@ -33,6 +33,7 @@ class TownRuntime:
         town: Town | None = None,
         cmds: CommandHandler | None = None,
         map_content: dict[str, Any] | None = None,
+        world_context: str | None = None,
     ) -> None:
         self.agents = list(agents)
         self.world = world
@@ -45,6 +46,8 @@ class TownRuntime:
             map_content if map_content is not None
             else load_map(None, width=world.width, height=world.height)
         )
+        # 世界上下文（内容驱动的 plan 防幻觉）：None 时交给 plan_daily 的默认句兜底。
+        self.world_context = world_context
 
         self.town = town if town is not None else self._build_town(world, clock, agents)
         self.cmds = cmds if cmds is not None else CommandHandler(self.town, bus)
@@ -108,7 +111,8 @@ class TownRuntime:
                     payload={},
                 ))
                 run_phase3_tick(self.agents, self.world, self.bus, self.llm, self.clock, k=3,
-                                world_facts=self.town.facts)
+                                world_facts=self.town.facts,
+                                world_context=self.world_context or "")
             except Exception as e:  # noqa: BLE001 - tick 线程必须存活，异常记录后继续
                 self._emit_tick_error(e)
             # 用 wait 代替 sleep，stop() 可立即打断

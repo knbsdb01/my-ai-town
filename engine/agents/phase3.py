@@ -29,6 +29,7 @@ def run_phase3_tick(
     move_step: float = 1.5,
     speak_radius: float = 6.0,
     world_facts: dict | None = None,
+    world_context: str = "",
 ) -> None:
     # 1) 交互式 perceive→retrieve→decide→act（结构化动作 + 移动 + 言语传播）
     world_tick_interactive(
@@ -43,4 +44,4 @@ def run_phase3_tick(
     # 3) 规划（节奏触发，日界简化）
     if clock.tick > 0 and clock.tick % plan_every == 0:
         for a in agents:
-            plan_daily(a, llm, bus, clock)
+            plan_daily(a, llm, bus, clock, world_context=world_context)

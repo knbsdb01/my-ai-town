@@ -12,6 +12,13 @@ from engine.memory.memory import Memory
 from .agent import Agent
 
 
+# 世界上下文缺省句：plan 未注入内容驱动的 world_context 时，用这段乡村设定防幻觉。
+DEFAULT_WORLD_CONTEXT = (
+    "a small rural village with a cafe, library, clinic, workshop and houses; "
+    "no phones, email, cars or buses exist here."
+)
+
+
 def _parse_goals(raw: str) -> list[str]:
     """健壮解析 LLM 返回的日计划：去掉 markdown 代码块围栏，支持 JSON 数组、
     含 list 字段的 JSON 对象，以及纯文本行；失败时按行拆分原文而非空泛占位。
@@ -53,11 +60,12 @@ def _parse_goals(raw: str) -> list[str]:
     return goals
 
 
-def plan_daily(agent: Agent, llm: Any, bus: EventBus, clock) -> list[str]:
-    """为 agent 生成日计划（目标列表），存为 plan 记忆，emit agent.plan。"""
+def plan_daily(agent: Agent, llm: Any, bus: EventBus, clock, world_context: str = "") -> list[str]:
+    """为 agent 生成日计划（目标列表），存为 plan 记忆，emit agent.plan，写入 agent.daily_goals。"""
     prompt = (
         f"You are {agent.name}. {agent.identity}\n"
         f"Your long-term goal: {agent.plan}\n"
+        f"World context: {world_context or DEFAULT_WORLD_CONTEXT}\n"
         f"Write a concise daily plan with 3-5 concrete goals for today. "
         f"Return a JSON array of strings, e.g. [\"have breakfast\", \"chat with a neighbor\"]. "
         f"JSON only."
@@ -67,6 +75,7 @@ def plan_daily(agent: Agent, llm: Any, bus: EventBus, clock) -> list[str]:
                                     "ts_game": clock.ts_game, "agent_id": agent.agent_id})
     goals = _parse_goals(resp.content)
 
+    agent.daily_goals = goals
     agent.memory.add(Memory(
         description="Daily plan: " + "; ".join(goals),
         created_tick=clock.tick,

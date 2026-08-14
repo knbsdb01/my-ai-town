@@ -308,7 +308,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
     writer = JsonlWriter(args.events)
     bus = EventBus(writer)
-    clock = Clock(tick_duration=1.0)
+    clock = Clock(tick_duration=args.tick_duration)
     world, agents = build_demo_world(args.agents, content_path=args.content)
 
     # 地图布景内容（纯展示）：文件缺失回退空地图；尺寸与内容世界不一致时忽略布景
@@ -318,6 +318,10 @@ def cmd_serve(args: argparse.Namespace) -> int:
         print(f"warning: 地图尺寸 {mw}x{mh} 与内容世界 {world.width}x{world.height} "
               f"不一致，忽略地图布景（{args.map}）", file=sys.stderr)
         map_content = load_map(None, width=world.width, height=world.height)
+
+    # 世界上下文（plan 防幻觉）：从地图 buildings 提取 id(name) 列表拼接；无建筑时走默认句。
+    building_names = [f"{b['id']}({b['name']})" for b in map_content.get("buildings", [])]
+    world_context = f"Places: {', '.join(building_names)}" if building_names else None
 
     town = Town(world=world, clock=clock)
     for a in agents:
@@ -331,7 +335,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
     runtime = TownRuntime(agents=agents, world=world, clock=clock, llm=llm, bus=bus,
                           tick_interval=args.tick_interval, town=town, cmds=cmds,
-                          map_content=map_content)
+                          map_content=map_content, world_context=world_context)
     runtime.start()
     server = serve(runtime, host=args.host, port=args.port, static_dir=args.static_dir)
     static_note = "on" if args.static_dir and os.path.isdir(args.static_dir) else "off (dir missing)"
@@ -436,6 +440,8 @@ def build_parser() -> argparse.ArgumentParser:
     sv.add_argument("--map", default="data/map.json",
                     help="地图布景内容 JSON（纯展示层，缺失回退空地图）")
     sv.add_argument("--tick-interval", type=float, default=1.0)
+    sv.add_argument("--tick-duration", type=float, default=300.0,
+                    help="每 tick 推进的游戏秒数（默认 300，即一天 ≈ 288 tick）")
     sv.add_argument("--mock", action="store_true", help="用 Mock LLM；默认真实 DeepSeek")
     sv.add_argument("--events", default="data/serve.jsonl")
     sv.add_argument("--static-dir", default="frontend/dist",

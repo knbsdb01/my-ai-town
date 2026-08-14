@@ -59,6 +59,7 @@ def build_serve_args(args: argparse.Namespace) -> SimpleNamespace:
         map=args.map,
         agents=args.agents,
         tick_interval=args.tick_interval,
+        tick_duration=args.tick_duration,
         host=args.host,
         port=args.port,
         static_dir=args.static_dir,
@@ -97,6 +98,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--events", default=DEFAULT_EVENTS)
     parser.add_argument("--static-dir", default="frontend/dist")
     parser.add_argument("--tick-interval", type=float, default=1.0)
+    parser.add_argument("--tick-duration", type=float,
+                        default=float(os.environ.get("TOWN_TICK_DURATION", "300.0")),
+                        help="每 tick 推进的游戏秒数（默认 300，即一天 ≈ 288 tick）")
     parser.add_argument("--rotate-threshold", type=int, default=DEFAULT_ROTATE_THRESHOLD)
     args = parser.parse_args(argv)
 

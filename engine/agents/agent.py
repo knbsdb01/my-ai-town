@@ -23,6 +23,7 @@ class Agent:
     y: float
     memory: MemoryStream = field(default_factory=MemoryStream)
     directive: str | None = None  # 神视角 direct_agent 的一次性动作覆盖
+    daily_goals: list[str] = field(default_factory=list)  # 当日计划目标（plan_daily 写入，决策 prompt 用）
     last_reflect_tick: int = 0
     heard: list[str] = field(default_factory=list)  # 本 tick 听到的他人话语
     recent_speech: list[str] = field(default_factory=list)  # 最近发言（反重复，最多 3 条）
