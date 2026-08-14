@@ -35,12 +35,12 @@ def body_state_text(needs: Needs) -> str:
             f"压力 {needs.stress:.0f}/100（{stressed}）")
 
 
-HOUR_TICKS = 12  # 300s * 12 = 1 游戏小时
-
-
 def apply_passive_decay(agent, clock) -> None:
-    """每游戏小时被动衰减：体力-2、饱腹-3；睡觉则体力+8、压力-2、饱腹-1。"""
-    if clock.tick % HOUR_TICKS != 0:
+    """每游戏小时被动衰减：体力-2、饱腹-3；睡觉则体力+8、压力-2、饱腹-1。
+    每游戏小时触发一次，tick 数按 tick_duration 推导。
+    tick=0 时 0 % hour_ticks == 0 会在首个 tick 立即触发一次（与旧 HOUR_TICKS 语义一致）。"""
+    hour_ticks = max(1, round(3600 / clock.tick_duration))
+    if clock.tick % hour_ticks != 0:
         return
     n = agent.needs
     if agent.sleeping:

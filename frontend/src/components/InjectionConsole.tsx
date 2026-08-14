@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { sendCommand } from '../api'
+import { fetchMetrics, sendCommand } from '../api'
 import { zh } from '../zh'
 
 const COMMANDS = [
@@ -28,6 +28,24 @@ export function InjectionConsole() {
     try {
       const res = await sendCommand(cmd, args, idempotencyKey)
       setResult(JSON.stringify(res, null, 2))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const showMetrics = async () => {
+    setBusy(true)
+    setResult(null)
+    setError(null)
+    try {
+      const data = await fetchMetrics()
+      if (data && 'error' in data) {
+        setError(String((data as unknown as { error: string }).error))
+      } else {
+        setResult(JSON.stringify(data, null, 2))
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
@@ -77,6 +95,9 @@ export function InjectionConsole() {
           </button>
           <button className="btn-ghost" onClick={() => void run('set_world_state', { key: 'weather', value: 'sunny' })}>
             ☀️ 天气=晴
+          </button>
+          <button className="btn-ghost" onClick={() => void showMetrics()} disabled={busy}>
+            📊 客观指标
           </button>
         </div>
         <div className="console-form">

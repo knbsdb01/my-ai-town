@@ -8,7 +8,9 @@ import pytest
 from engine.agents.demo import build_demo_world
 from engine.cli.main import resolve_serve_llm
 from engine.core.clock import Clock
+from engine.core.event import Event
 from engine.core.event_bus import EventBus
+from engine.core.event_types import EventType
 from engine.core.jsonl_writer import JsonlWriter
 from engine.llm.client import LLMResponse, MockLLMClient
 from engine.llm.logged import LoggedLLMClient
@@ -85,6 +87,95 @@ def test_summary_endpoint_includes_llm_responses(tmp_path):
         assert item["agent"] == "lucky"
         assert item["content"] == "walk around the town"
         assert item["total_tokens"] == len("hello") + len("walk around the town")
+    finally:
+        _stop(server, runtime, writer)
+
+
+def _seed_summary_events(runtime, agent_id, n=1):
+    """直接注入 actions/decisions/speaks/llm_responses 各 n 条，归属 agent_id。"""
+    for i in range(n):
+        runtime.bus.emit(Event(
+            type=EventType.AGENT_ACT, agent_id=agent_id,
+            payload={"action": f"walk-{i}"},
+        ))
+        runtime.bus.emit(Event(
+            type=EventType.AGENT_DECIDE, agent_id=agent_id,
+            payload={"decision": f"idle-{i}", "memories_used": [1, 2]},
+        ))
+        runtime.bus.emit(Event(
+            type=EventType.AGENT_SPEAK, agent_id=agent_id,
+            payload={"text": f"hello-{i}"},
+        ))
+        runtime.bus.emit(Event(
+            type=EventType.LLM_RESPONSE, agent_id=agent_id,
+            payload={"content": f"reply-{i}", "total_tokens": 1},
+        ))
+
+
+def test_summary_agent_filter(tmp_path):
+    runtime, server, thread, port, writer = _start(tmp_path)
+    try:
+        _seed_summary_events(runtime, "lucky")
+        _seed_summary_events(runtime, "bob")
+
+        status, raw = _request(port, "GET", "/summary?agent=lucky")
+        assert status == 200
+        body = json.loads(raw.decode("utf-8"))
+        assert body["agent"] == "lucky"
+        # 统计字段保持全量：bob 的条目仍在总体 agents 里
+        assert "bob" in body["agents"]
+        for key in ("actions", "decisions", "speaks", "llm_responses"):
+            items = body[key]
+            assert items, f"{key} 应至少保留一条 lucky 条目"
+            assert all(item.get("agent") == "lucky" for item in items), \
+                f"{key} 混入了非 lucky 的条目: {items}"
+    finally:
+        _stop(server, runtime, writer)
+
+
+def test_summary_limit_truncates(tmp_path):
+    runtime, server, thread, port, writer = _start(tmp_path)
+    try:
+        _seed_summary_events(runtime, "lucky", n=3)
+
+        status, raw = _request(port, "GET", "/summary?limit=2")
+        assert status == 200
+        body = json.loads(raw.decode("utf-8"))
+        assert body["limit"] == 2
+        for key in ("actions", "decisions", "speaks", "llm_responses"):
+            assert len(body[key]) <= 2, f"{key} 长度应 ≤2，实际 {len(body[key])}"
+        # 截取的是「最后 limit 条」：留 walk-1、walk-2，丢 walk-0
+        assert [item["action"] for item in body["actions"]] == ["walk-1", "walk-2"]
+    finally:
+        _stop(server, runtime, writer)
+
+
+def test_summary_invalid_limit_ignored(tmp_path):
+    runtime, server, thread, port, writer = _start(tmp_path)
+    try:
+        _seed_summary_events(runtime, "lucky", n=3)
+
+        status, raw = _request(port, "GET", "/summary?limit=abc")
+        assert status == 200
+        body = json.loads(raw.decode("utf-8"))
+        assert body["limit"] is None
+        # limit 无效 → 列表不被截断
+        assert len(body["actions"]) == 3
+        assert len(body["speaks"]) == 3
+    finally:
+        _stop(server, runtime, writer)
+
+
+def test_metrics_endpoint_returns_four_gate_metrics(tmp_path):
+    runtime, server, thread, port, writer = _start(tmp_path)
+    try:
+        status, raw = _request(port, "GET", "/metrics")
+        assert status == 200
+        body = json.loads(raw.decode("utf-8"))
+        for key in ("relation_density", "diffusion_rate",
+                    "dialogue_relevance", "behavior_consistency"):
+            assert key in body, f"/metrics 缺 gate 指标键: {key}"
+            assert 0.0 <= body[key] <= 1.0
     finally:
         _stop(server, runtime, writer)
 

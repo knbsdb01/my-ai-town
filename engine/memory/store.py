@@ -17,6 +17,18 @@ from typing import Any
 from engine.memory.memory import MemoryStream
 
 
+def _position_from_data(data: dict) -> tuple[float, float] | None:
+    """从存档 dict 解析 position；字段缺失 / 非数字（含 bool）→ None。"""
+    pos = data.get("position")
+    if not isinstance(pos, dict):
+        return None
+    px, py = pos.get("x"), pos.get("y")
+    if (isinstance(px, (int, float)) and not isinstance(px, bool)
+            and isinstance(py, (int, float)) and not isinstance(py, bool)):
+        return float(px), float(py)
+    return None
+
+
 class MemoryStore:
     """按 agent_id 读写独立 JSON 文件的最小存储。"""
 
@@ -46,6 +58,10 @@ class MemoryStore:
             },
             "sleeping": agent.sleeping,
             "sleep_start_tick": agent.sleep_start_tick,
+            # 夜间节律入睡标记：重启后 6 点强制唤醒判定依赖它（旧字段缺省 False）。
+            "night_sleep": bool(getattr(agent, "night_sleep", False)),
+            # 位置持久化：重启后居民回到上次所在坐标。
+            "position": {"x": float(agent.x), "y": float(agent.y)},
             "memories": agent.memory.to_list(),
             "conversations": list(getattr(agent, "conversations", [])),
             # 关系系统（有向好感度）：重启后关系延续（未交互过依旧无条目=不认识）。
@@ -106,6 +122,11 @@ class MemoryStore:
         agent.needs.clamp(agent.max_energy)
         agent.sleeping = bool(data.get("sleeping", False))
         agent.sleep_start_tick = int(data.get("sleep_start_tick", 0))
+        agent.night_sleep = bool(data.get("night_sleep", False))
+        # 位置恢复：仅当 position.x/y 都是数字（非 bool）时才覆盖，否则保留现状（旧存档无该字段不报错）。
+        pos = _position_from_data(data)
+        if pos is not None:
+            agent.x, agent.y = pos
         conv = data.get("conversations")
         if isinstance(conv, list):
             agent.conversations = [dict(c) for c in conv if isinstance(c, dict)]
@@ -135,3 +156,83 @@ class MemoryStore:
 
     def exists(self, agent_id: str) -> bool:
         return os.path.isfile(self.path_for(agent_id))
+
+    # ---------- 位置（只读） ----------
+
+    def load_position(self, agent_id: str) -> tuple[float, float] | None:
+        """读取存档里保存的 position；文件缺失 / 解析失败 / 字段缺失或非数字 → None。"""
+        path = self.path_for(agent_id)
+        if not os.path.isfile(path):
+            return None
+        try:
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, json.JSONDecodeError):
+            return None
+        if not isinstance(data, dict):
+            return None
+        return _position_from_data(data)
+
+
+def restore_positions(agents: list, world, store: "MemoryStore") -> int:
+    """把存档里的位置同步回世界实体：位置在世界边界内才生效，越界/缺失保持内容文件初始位置。
+
+    返回成功恢复位置的 agent 数。
+    """
+    restored = 0
+    for agent in agents:
+        pos = store.load_position(agent.agent_id)
+        if pos is not None:
+            x, y = pos
+            if world.in_bounds(x, y) and world.contains(agent.agent_id):
+                world.move_entity(agent.agent_id, x, y)
+                agent.x = x
+                agent.y = y
+                restored += 1
+                continue
+        # 越界 / 缺失存档位置：世界实体是单一事实来源，用它重置 agent 字段，
+        # 避免 restore() 已写入的越界坐标与实体实际位置脱节（修复 /state 报出界）。
+        if world.contains(agent.agent_id):
+            p = world.position(agent.agent_id)
+            agent.x = p.x
+            agent.y = p.y
+    return restored
+
+
+def write_back_positions(content_path: str, agents: list) -> bool:
+    """把运行时 agent 的当前位置写回内容文件（town.json）的 agents[].x/y。
+
+    原子写（tmp + os.replace），保留 world 与其它字段。成功返回 True；
+    文件缺失 / 解析失败 / agents 结构异常 → 返回 False（调用方打印警告并继续）。
+    """
+    if not content_path or not os.path.isfile(content_path):
+        return False
+    try:
+        with open(content_path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, json.JSONDecodeError):
+        return False
+    if not isinstance(data, dict) or not isinstance(data.get("agents"), list):
+        return False
+
+    by_id = {str(a.agent_id): a for a in agents}
+    for entry in data["agents"]:
+        if isinstance(entry, dict) and entry.get("id") in by_id:
+            a = by_id[entry["id"]]
+            entry["x"] = round(float(a.x), 2)
+            entry["y"] = round(float(a.y), 2)
+
+    d = os.path.dirname(os.path.abspath(content_path))
+    fd, tmp = tempfile.mkstemp(dir=d, suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+            f.write("\n")
+        os.replace(tmp, content_path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        return False
+    return True

@@ -6,34 +6,58 @@ import mimetypes
 import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
-from urllib.parse import unquote
+from urllib.parse import parse_qs, unquote, urlparse
 
 from engine.core.event_types import EventType
 
 
-def _build_summary(runtime: Any) -> dict[str, Any]:
-    """仿照 cli export：事件类型计数 + 最近 actions/decisions/speaks/llm_responses/reports。"""
+def _build_summary(runtime: Any, agent: str | None = None, limit: int | None = None) -> dict[str, Any]:
+    """仿照 cli export：事件类型计数 + 最近 actions/decisions/speaks/llm_responses/reports。
+
+    agent 非空时：actions/decisions/speaks/llm_responses 只保留该 agent 的条目（reports 不过滤）；
+    limit 为正整数时：每条列表截取最后 limit 条。type_counts/total_events/agents 保持全量统计。
+    """
     events = runtime.recent_events()
+    actions = [{"tick": e.get("tick"), "agent": e.get("agent_id"),
+                "action": e.get("payload", {}).get("action")}
+               for e in events if e.get("type") == EventType.AGENT_ACT]
+    decisions = [{"tick": e.get("tick"), "agent": e.get("agent_id"),
+                  "decision": e.get("payload", {}).get("decision"),
+                  "memories_used": e.get("payload", {}).get("memories_used")}
+                 for e in events if e.get("type") == EventType.AGENT_DECIDE]
+    speaks = [{"tick": e.get("tick"), "agent": e.get("agent_id"),
+               "text": e.get("payload", {}).get("text")}
+              for e in events if e.get("type") == EventType.AGENT_SPEAK]
+    llm_responses = [{"tick": e.get("tick"), "agent": e.get("agent_id"),
+                      "content": e.get("payload", {}).get("content"),
+                      "total_tokens": e.get("payload", {}).get("total_tokens")}
+                     for e in events if e.get("type") == EventType.LLM_RESPONSE]
+    reports = [e.get("payload", {}).get("report")
+               for e in events if e.get("type") == EventType.PLAYTESTER_REPORT]
+
+    if agent:
+        actions = [item for item in actions if item.get("agent") == agent]
+        decisions = [item for item in decisions if item.get("agent") == agent]
+        speaks = [item for item in speaks if item.get("agent") == agent]
+        llm_responses = [item for item in llm_responses if item.get("agent") == agent]
+    if limit is not None and limit > 0:
+        actions = actions[-limit:]
+        decisions = decisions[-limit:]
+        speaks = speaks[-limit:]
+        llm_responses = llm_responses[-limit:]
+        reports = reports[-limit:]
+
     summary: dict[str, Any] = {
         "total_events": len(events),
         "agents": sorted({e.get("agent_id") for e in events if e.get("agent_id")}),
         "type_counts": {},
-        "actions": [{"tick": e.get("tick"), "agent": e.get("agent_id"),
-                     "action": e.get("payload", {}).get("action")}
-                    for e in events if e.get("type") == EventType.AGENT_ACT],
-        "decisions": [{"tick": e.get("tick"), "agent": e.get("agent_id"),
-                       "decision": e.get("payload", {}).get("decision"),
-                       "memories_used": e.get("payload", {}).get("memories_used")}
-                      for e in events if e.get("type") == EventType.AGENT_DECIDE],
-        "speaks": [{"tick": e.get("tick"), "agent": e.get("agent_id"),
-                    "text": e.get("payload", {}).get("text")}
-                   for e in events if e.get("type") == EventType.AGENT_SPEAK],
-        "llm_responses": [{"tick": e.get("tick"), "agent": e.get("agent_id"),
-                            "content": e.get("payload", {}).get("content"),
-                            "total_tokens": e.get("payload", {}).get("total_tokens")}
-                           for e in events if e.get("type") == EventType.LLM_RESPONSE],
-        "reports": [e.get("payload", {}).get("report")
-                    for e in events if e.get("type") == EventType.PLAYTESTER_REPORT],
+        "actions": actions,
+        "decisions": decisions,
+        "speaks": speaks,
+        "llm_responses": llm_responses,
+        "reports": reports,
+        "agent": agent,
+        "limit": limit,
     }
     for e in events:
         summary["type_counts"][e.get("type")] = summary["type_counts"].get(e.get("type"), 0) + 1
@@ -181,13 +205,20 @@ class TownHTTPHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         try:
-            path = self.path.split("?", 1)[0]
+            parsed = urlparse(self.path)
+            path = parsed.path
+            qs = parse_qs(parsed.query)
             if path == "/state":
                 self._send_json(self.runtime.state())
             elif path == "/map":
                 self._send_json(self.runtime.map_payload())
             elif path == "/summary":
-                self._send_json(_build_summary(self.runtime))
+                agent = (qs.get("agent") or [None])[0]
+                limit_raw = (qs.get("limit") or [None])[0]
+                limit = int(limit_raw) if limit_raw and limit_raw.isdigit() and int(limit_raw) > 0 else None
+                self._send_json(_build_summary(self.runtime, agent=agent, limit=limit))
+            elif path == "/metrics":
+                self._send_json(self.runtime.metrics_payload())
             elif path == "/events":
                 self._stream_events()
             elif path.startswith("/agent/"):

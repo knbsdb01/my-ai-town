@@ -80,7 +80,7 @@ def cmd_simulate(args: argparse.Namespace) -> int:
     load_dotenv()
     writer = JsonlWriter(args.events)
     bus = EventBus(writer)
-    clock = Clock(tick_duration=1.0)
+    clock = Clock(tick_duration=args.tick_duration)
     world, agents = build_demo_world(args.agents, content_path=args.content)
 
     model = "mock"
@@ -127,7 +127,7 @@ def cmd_demo(args: argparse.Namespace) -> int:
     load_dotenv()
     writer = JsonlWriter(args.events)
     bus = EventBus(writer)
-    clock = Clock(tick_duration=1.0)
+    clock = Clock(tick_duration=args.tick_duration)
     world, agents = build_demo_world(args.agents, content_path=args.content)
     town = Town(world=world, clock=clock)
     for a in agents:
@@ -238,7 +238,7 @@ def cmd_run3(args: argparse.Namespace) -> int:
     load_dotenv()
     writer = JsonlWriter(args.events)
     bus = EventBus(writer)
-    clock = Clock(tick_duration=1.0)
+    clock = Clock(tick_duration=args.tick_duration)
     world, agents = build_demo_world(args.agents, content_path=args.content)
 
     if args.real_llm:
@@ -260,7 +260,8 @@ def cmd_run3(args: argparse.Namespace) -> int:
                            game_seconds=clock.game_seconds, ts_game=clock.ts_game, payload={}))
             budget.reset_tick()
             run_phase3_tick(agents, world, bus, llm, clock, args.k, budget,
-                            reflect_threshold=args.reflect_threshold, plan_every=args.plan_every)
+                            reflect_threshold=args.reflect_threshold,
+                            plan_every=max(1, round(args.plan_every_seconds / clock.tick_duration)))
     finally:
         writer.close()
     print(f"phase3 simulated {args.ticks} ticks x {len(agents)} agents -> {args.events}")
@@ -296,7 +297,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
     from engine.core.map_content import load_map
     from engine.llm.config import load_dotenv
     from engine.llm.logged import LoggedLLMClient
-    from engine.memory.store import MemoryStore
+    from engine.memory.store import MemoryStore, restore_positions, write_back_positions
     from engine.server import TownRuntime, serve
     from engine.town import Town
 
@@ -341,11 +342,18 @@ def cmd_serve(args: argparse.Namespace) -> int:
         if restored:
             print(f"memory store: restored {len(restored)} agents from {args.memories_dir} "
                   f"({', '.join(restored)})", file=sys.stderr)
+        # 恢复后把存档位置同步进世界实体（越界/缺失则保持内容文件的初始位置）。
+        n_pos = restore_positions(agents, world, memory_store)
+        if n_pos:
+            print(f"memory store: restored positions for {n_pos} agents", file=sys.stderr)
         # 恢复后校准睡眠状态（修复）：存档的 sleep_start_tick 来自旧时钟（重启后 tick 归零），
-        # 直接沿用会导致「tick 差为负 → 永不醒」。
+        # 直接沿用会导致「tick 差为负 → 永不醒」；夜间节律入睡者若已过 6 点则强制唤醒。
         for a in agents:
             if a.sleeping and a.sleep_start_tick > clock.tick:
                 a.sleep_start_tick = 0
+            if a.night_sleep and int(clock.game_seconds % 86400) // 3600 >= 6:
+                a.sleeping = False
+                a.night_sleep = False
 
     bus.emit(Event(type=EventType.SYSTEM_START, payload={
         "serve": True, "agents": [a.agent_id for a in agents], "llm": model,
@@ -354,7 +362,8 @@ def cmd_serve(args: argparse.Namespace) -> int:
     runtime = TownRuntime(agents=agents, world=world, clock=clock, llm=llm, bus=bus,
                           tick_interval=args.tick_interval, town=town, cmds=cmds,
                           map_content=map_content, world_context=world_context,
-                          content_path=args.content, memory_store=memory_store)
+                          content_path=args.content, memory_store=memory_store,
+                          night_rhythm=True)  # serve 开启夜间节律
     runtime.start()
     server = serve(runtime, host=args.host, port=args.port, static_dir=args.static_dir)
     static_note = "on" if args.static_dir and os.path.isdir(args.static_dir) else "off (dir missing)"
@@ -368,6 +377,9 @@ def cmd_serve(args: argparse.Namespace) -> int:
     finally:
         runtime.stop()
         server.server_close()
+        # 退出时把居民当前位置写回内容文件（town.json），保留其它字段；失败仅告警，不影响退出。
+        if not write_back_positions(args.content, agents):
+            print(f"warning: 未写回居民位置到 {args.content}（文件缺失或解析失败）", file=sys.stderr)
         writer.close()
     return 0
 
@@ -403,6 +415,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--content", default="data/town.json",
                    help="内容 JSON 文件（世界尺寸 + agents + seed_memories）")
     s.add_argument("--ticks", type=int, default=3)
+    s.add_argument("--tick-duration", type=float, default=300.0, help="每 tick 推进的游戏秒数（默认 300）")
     s.add_argument("--k", type=int, default=3)
     s.add_argument("--concurrent", action="store_true", help="LLM 并发（agent 间）")
     s.add_argument("--real-llm", action="store_true", help="用真实 DeepSeek；默认 Mock")
@@ -416,6 +429,7 @@ def build_parser() -> argparse.ArgumentParser:
     d.add_argument("--content", default="data/town.json",
                    help="内容 JSON 文件（世界尺寸 + agents + seed_memories）")
     d.add_argument("--ticks", type=int, default=3)
+    d.add_argument("--tick-duration", type=float, default=300.0, help="每 tick 推进的游戏秒数（默认 300）")
     d.add_argument("--k", type=int, default=3)
     d.add_argument("--real-llm", action="store_true")
     d.add_argument("--tick-token-limit", type=int, default=None)
@@ -442,11 +456,12 @@ def build_parser() -> argparse.ArgumentParser:
     p3.add_argument("--content", default="data/town.json",
                     help="内容 JSON 文件（世界尺寸 + agents + seed_memories）")
     p3.add_argument("--ticks", type=int, default=6)
+    p3.add_argument("--tick-duration", type=float, default=300.0, help="每 tick 推进的游戏秒数（默认 300）")
     p3.add_argument("--k", type=int, default=3)
     p3.add_argument("--real-llm", action="store_true")
     p3.add_argument("--reflect-threshold", type=float, default=20.0)
-    p3.add_argument("--plan-every", type=int, default=288,
-                    help="日计划触发间隔（tick）；默认 288 ≈ 一天（300s/tick）")
+    p3.add_argument("--plan-every-seconds", type=float, default=86400.0,
+                    help="日计划触发间隔（游戏秒；默认 86400 = 一天，按 tick_duration 换算成 tick）")
     p3.add_argument("--tick-token-limit", type=int, default=None)
     p3.add_argument("--total-token-limit", type=int, default=None)
     p3.set_defaults(func=cmd_run3)

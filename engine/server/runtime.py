@@ -15,7 +15,9 @@ from engine.core.event_types import EventType
 from engine.core.map_content import load_map
 from engine.core.places import load_places
 from engine.core.world import Position
+from engine.metrics.metrics import compute_metrics
 from engine.town import Town
+from engine.triggers.triggers import TriggerScheduler
 
 
 # 玩家话语的可听半径：与 agent 言语传播的 speak_radius 保持一致（interaction 默认 6.0）。
@@ -49,6 +51,7 @@ class TownRuntime:
         world_context: str | None = None,
         content_path: str | None = None,
         memory_store: Any | None = None,
+        night_rhythm: bool = False,
     ) -> None:
         self.agents = list(agents)
         self.world = world
@@ -60,6 +63,8 @@ class TownRuntime:
         self.content_path = content_path
         # 每角色独立记忆存储（修复问题 4）：data/memories/<agent_id>.json；None 时不持久化。
         self.memory_store = memory_store
+        # 夜间节律（23-5 强制入睡、6 醒）：serve 开启（cmd_serve 传 True）；测试默认关闭，否则 0 点开局的测试首 tick 全员入睡、LLM 不被调用
+        self.night_rhythm = night_rhythm
         # 地图布景内容（纯展示层）：缺省回退空地图（世界尺寸取运行时世界）
         self.map_content = (
             map_content if map_content is not None
@@ -78,6 +83,9 @@ class TownRuntime:
 
         # 对话状态机（第 1 批）：玩家与 NPC 的强交互闭环（invited→walking_over→participating）
         self.conversations = ConversationRegistry()
+
+        # Phase 5 最小接线：外部 AI 介入节奏（每 100 tick emit system.trigger）
+        self.triggers = TriggerScheduler(self.bus, interval_ticks=100)
 
         # 事件缓冲（供 SSE 回放）：每条事件追加为 dict
         self._events: collections.deque[dict[str, Any]] = collections.deque(maxlen=10000)
@@ -134,6 +142,8 @@ class TownRuntime:
                 continue
             try:
                 self.clock.advance()
+                # Phase 5：按 tick 节奏 emit system.trigger（外部 AI 介入），须在 run_phase3_tick 之前。
+                self.triggers.maybe_trigger(self.clock)
                 self.bus.emit(Event(
                     type=EventType.WORLD_TICK,
                     tick=self.clock.tick,
@@ -145,7 +155,8 @@ class TownRuntime:
                                 world_facts=self.town.facts,
                                 world_context=self.world_context or "",
                                 places=self.places,
-                                conversations=self.conversations)
+                                conversations=self.conversations,
+                                night_rhythm=self.night_rhythm)
                 # 每 tick 落盘每角色记忆/对话文件（修复问题 4）：原子写、失败不影响 tick 线程。
                 if self.memory_store is not None:
                     try:
@@ -244,6 +255,17 @@ class TownRuntime:
     def map_payload(self) -> dict[str, Any]:
         """地图布景内容（纯展示层，前端渲染用；不参与模拟）。"""
         return dict(self.map_content)
+
+    def metrics_payload(self) -> dict[str, Any]:
+        """客观 gate 指标（Phase 5b）：把事件缓冲转回 Event 流交给 compute_metrics。
+
+        任何异常兜底为 {"error": ...}，避免 HTTP/tick 调用方因指标计算失败而崩溃。
+        """
+        try:
+            events = [Event.from_dict(e) for e in self._events]
+            return compute_metrics(events)
+        except Exception as e:  # noqa: BLE001 - 指标失败不影响主流程
+            return {"error": str(e)}
 
     def agent_detail(self, agent_id: str) -> dict[str, Any]:
         """单个 agent 的富状态：身份/计划/位置/指令/最近发言 + 记忆流（created_tick 降序）。"""

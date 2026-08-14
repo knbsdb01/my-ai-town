@@ -33,6 +33,7 @@ class Agent:
     home: str = ""              # 家（building id，如 home_01）
     sleeping: bool = False      # 睡觉中
     sleep_start_tick: int = 0   # 本次睡眠开始 tick
+    night_sleep: bool = False   # 夜间节律入睡标记：仅 night_rhythm 窗口内入睡才置 True，用于 6 点强制唤醒判定
     # 职业与工作地点（阶段 C）：职业中文名 + 工作地点 building id；空串=无
     profession: str = ""
     workplace: str = ""

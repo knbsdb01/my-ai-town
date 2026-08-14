@@ -49,7 +49,7 @@ AVOID_CLOSE = 2.0
 EAT_SATIETY_LOW = 35.0       # 饱腹低于此值 → 去找吃的
 EAT_SATIETY_FULL = 85.0      # 吃到此值停
 EAT_SATIETY_PER_TICK = 12.0  # 每 tick 吃饭恢复的饱腹
-EATING_TICKS_PER_MEAL = 6    # 一顿饭持续 tick（≈ 30 游戏分钟）
+EATING_SECONDS_PER_MEAL = 1800  # 一顿饭持续的游戏秒数（30 游戏分钟，按 clock.tick_duration 换算成 tick）
 EAT_PLACE_DISTANCE = 0.8     # 距吃饭地点 < 此值视为已到
 STRESS_LEISURE = 70.0        # 压力高于此值 → 去兴趣地点放松
 AT_PLACE_DISTANCE = 0.8      # 距娱乐地点 < 此值视为已到
@@ -110,6 +110,11 @@ AT_HOME_DISTANCE = 2.0
 SLEEP_ENERGY_TRIGGER = 15.0
 WAKE_ENERGY = 90.0
 MAX_SLEEP_TICKS = 18
+# 夜间节律（night_rhythm=True 时）：23:00 起强制回家入睡，05:00 后不再强制，
+# 睡到 06:00 醒来。窗口内无论饥饿/体力都入睡；窗口外恢复现状体力驱动行为。
+NIGHT_START_HOUR = 23   # 入睡窗口起点（含）
+NIGHT_END_HOUR = 5      # 入睡窗口终点（不含，即 23:00-04:59 强制入睡）
+NIGHT_WAKE_HOUR = 6     # 清晨醒来时刻（hour >= 6 醒）
 # F4（阶段 C）：move_away 反复撞墙 → 强制回家冷却 tick 数
 HOME_RETREAT_TICKS = 3
 # ① 工作到岗硬兜底（阶段 D minor）：距工作地点 >= 2.0 视为未到岗；连续 24 tick（2 游戏小时）强制 go_place
@@ -141,27 +146,41 @@ def _interests_places(agent: Agent, places: dict) -> tuple[list[str], set[str]]:
     return matched + [pid for pid in ordered if pid not in matched], set(matched)
 
 
-def sleep_cycle(agent: Agent, world: World, clock: Clock, places: dict | None = None) -> Action | None:
+def sleep_cycle(agent: Agent, world: World, clock: Clock, places: dict | None = None,
+                night_rhythm: bool = False) -> Action | None:
     """睡眠状态机（阶段 B）：返回强制动作或 None（正常 LLM 决策）。
 
-    1) 睡醒判定：sleeping 且 (energy >= 90 或 clock.tick - sleep_start_tick >= 18) → 醒来（返回 None）
-    2) 强制入睡：energy <= 15 且不在家 → 强制走向家（返回 Action(kind='move_place', target=home)，
+    1) 睡醒判定：night_sleep=True（夜间窗口入睡者）时 23-5 窗口 + 5-6 缓冲持续睡、hour >= 6 醒并清标记；
+       否则（含白天应急睡眠）sleeping 且 (energy >= 90 或 clock.tick - sleep_start_tick >= 18) → 醒来（返回 None）
+    2) 强制入睡：night_rhythm=True 且 23:00-04:59 → 无论饥饿/体力都强制入睡；否则 energy <= 15 且不在家
+        → 强制走向家（返回 Action(kind='move_place', target=home)，
        由 phase 2 的 move_place 分支按地点坐标移动；home 建筑不在 world 实体表，不能用普通 move）
-    3) 已在家且 energy <= 15 → 开始睡（sleeping=True, sleep_start_tick=clock.tick），返回 idle
+    3) 已在家（或无 home/places）→ 开始睡（sleeping=True, sleep_start_tick=clock.tick），返回 idle；
+       night_sleep 仅在夜间窗口内入睡置 True，窗口外应急入睡不置（并清掉旧残留）
     4) 睡觉中 → 返回 idle（不参与对话、不移动）
-    5) energy > 15 时不触发入睡（不困不能睡），天然满足 energy > 35 不允许入睡
-    places 为 None 或找不到 home 时，「在家」判定退化：energy <= 15 → 原地睡。
+    5) 窗口外且 energy > 15 时不触发入睡（不困不能睡），天然满足 energy > 35 不允许入睡
+    places 为 None 或找不到 home 时，「在家」判定退化：窗口内/energy <= 15 → 原地睡。
     """
     home = agent.home
+    hour = int(clock.game_seconds % 86400) // 3600
+    night_window = night_rhythm and (hour >= NIGHT_START_HOUR or hour < NIGHT_END_HOUR)
     if agent.sleeping:
         # 1) 睡醒判定
+        if agent.night_sleep:
+            # 夜间节律入睡者：23-5 强制窗口 + 5-6 缓冲都持续睡；hour >= 6 才醒。
+            if hour >= NIGHT_WAKE_HOUR:
+                agent.sleeping = False
+                agent.night_sleep = False
+                return None
+            return Action(kind="idle")
+        # 非夜间节律入睡（含白天应急睡眠）：恢复体力或睡满最大时长才醒。
         if agent.needs.energy >= WAKE_ENERGY or clock.tick - agent.sleep_start_tick >= MAX_SLEEP_TICKS:
             agent.sleeping = False
             return None
         # 4) 睡觉中：不参与对话、不移动
         return Action(kind="idle")
-    # 2/3) 强制入睡（energy <= 15）
-    if agent.needs.energy <= SLEEP_ENERGY_TRIGGER:
+    # 2/3) 强制入睡：夜间窗口无条件睡；窗口外沿用体力驱动（energy <= 15 才睡）。
+    if night_window or agent.needs.energy <= SLEEP_ENERGY_TRIGGER:
         at_home = False
         if home and places and home in places:
             p = places[home]
@@ -172,6 +191,9 @@ def sleep_cycle(agent: Agent, world: World, clock: Clock, places: dict | None = 
         # 已在家（或无 home/places）→ 原地入睡
         agent.sleeping = True
         agent.sleep_start_tick = clock.tick
+        # 夜间窗口内入睡才标记 night_sleep（供 6 点强制唤醒判定）；
+        # 窗口外应急入睡不置该标记（并清掉旧残留），睡到体力恢复为止。
+        agent.night_sleep = night_window
         return Action(kind="idle")
     return None
 
@@ -206,7 +228,7 @@ def lifecycle_forced_action(agent: Agent, world: World, clock: Clock,
 
     确定性状态机，在 LLM 决策之前运行；返回强制动作或 None（交给 LLM 自由决策）。
     优先级：吃饭 > 工作到岗 > 娱乐/休息（睡眠状态机 sleep_cycle 在调用方更高优先级）。
-    - 吃饭：satiety 低 → 去吃饭地点（家/咖啡馆/广场）→ 原地吃 EATING_TICKS_PER_MEAL tick 恢复饱腹。
+    - 吃饭：satiety 低 → 去吃饭地点（家/咖啡馆/广场）→ 原地吃 EATING_SECONDS_PER_MEAL 游戏秒（30 游戏分钟）恢复饱腹。
     - 工作：工作时段（8-11/14-17 点）且有职业未到岗 → 强制 go_place 上班（LLM 不再靠 24 tick 兜底）。
     - 娱乐：傍晚（17-19 点）或压力高 → 去兴趣地点/广场放松。
     """
@@ -216,7 +238,8 @@ def lifecycle_forced_action(agent: Agent, world: World, clock: Clock,
 
     # 1) 吃饭状态机
     if agent.eating:
-        if (clock.tick - agent.eat_start_tick >= EATING_TICKS_PER_MEAL
+        meal_ticks = max(1, round(EATING_SECONDS_PER_MEAL / clock.tick_duration))
+        if (clock.tick - agent.eat_start_tick >= meal_ticks
                 or agent.needs.satiety >= EAT_SATIETY_FULL):
             agent.eating = False
             agent.eat_place = ""
@@ -611,6 +634,7 @@ def world_tick_interactive(
     places: dict | None = None,
     speak_cooldown: int = SPEAK_COOLDOWN_TICKS,
     conversations: ConversationRegistry | None = None,
+    night_rhythm: bool = False,
 ) -> None:
     id2name = {a.agent_id: a.name for a in agents}
     name2id = {a.name: a.agent_id for a in agents}
@@ -634,7 +658,7 @@ def world_tick_interactive(
         # 阶段 B：睡眠状态机（串行、纯本地）——命中则本 tick 不参加 LLM decide，
         # 直接在 _decide 内返回强制动作，保持 R16 并发结构不变。
         was_sleeping = a.sleeping
-        sa = sleep_cycle(a, world, clock, places)
+        sa = sleep_cycle(a, world, clock, places, night_rhythm)
         if sa is not None:
             sleeping_actions[a.agent_id] = sa
         # 生活行为调度器（修复问题 1）：睡眠优先，其次吃饭/工作/娱乐。

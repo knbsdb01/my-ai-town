@@ -290,6 +290,23 @@ export function sendCommand(
   return postJson<CommandResponse>('/command', { name, args, idempotency_key })
 }
 
+export interface GateMetrics {
+  relation_density: number
+  diffusion_rate: number
+  dialogue_relevance: number
+  behavior_consistency: number
+  n_agents: number
+  interaction_pairs?: number
+  speak_hear_edges?: number
+  speaks_evaluated?: number
+  n_speaks?: number
+  n_avoid_agents?: number
+}
+
+export function fetchMetrics(): Promise<GateMetrics> {
+  return getJson<GateMetrics>('/metrics')
+}
+
 export interface InputPayload {
   kind: 'ai' | 'player'
   source_id: string

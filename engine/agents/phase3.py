@@ -33,12 +33,13 @@ def run_phase3_tick(
     world_context: str = "",
     places: dict | None = None,
     conversations: Any = None,  # ConversationRegistry | None（第 1 批对话状态机）
+    night_rhythm: bool = False,
 ) -> None:
     # 1) 交互式 perceive→retrieve→decide→act（结构化动作 + 移动 + 言语传播）
     world_tick_interactive(
         agents, world, bus, llm, clock, k, budget,
         move_step=move_step, speak_radius=speak_radius, world_facts=world_facts,
-        places=places, conversations=conversations,
+        places=places, conversations=conversations, night_rhythm=night_rhythm,
     )
 
     # 2) 反思（阈值触发 + R15 冷却：两次反思间隔 ≥ 6 tick；R16 并发：agent 间并行，

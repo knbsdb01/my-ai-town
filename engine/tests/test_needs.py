@@ -59,7 +59,7 @@ def test_body_state_text_low_and_critical():
 
 def test_passive_decay_not_sleeping_on_hour():
     a = _agent()
-    clock = Clock()
+    clock = Clock(tick_duration=300.0)
     clock.seek(tick=12)
     apply_passive_decay(a, clock)
     assert a.needs.energy == pytest.approx(48.0)  # -2
@@ -68,7 +68,7 @@ def test_passive_decay_not_sleeping_on_hour():
 
 def test_passive_decay_skips_non_hour_tick():
     a = _agent()
-    clock = Clock()
+    clock = Clock(tick_duration=300.0)
     clock.seek(tick=11)
     apply_passive_decay(a, clock)
     assert a.needs.energy == pytest.approx(50.0)
@@ -77,7 +77,7 @@ def test_passive_decay_skips_non_hour_tick():
 def test_passive_decay_sleeping_recovers():
     a = _agent()
     a.sleeping = True
-    clock = Clock()
+    clock = Clock(tick_duration=300.0)
     clock.seek(tick=12)
     apply_passive_decay(a, clock)
     assert a.needs.energy == pytest.approx(58.0)  # +8
@@ -89,10 +89,23 @@ def test_passive_decay_clamps_to_max_energy():
     a = _agent(max_energy=80.0)
     a.needs.energy = 78.0
     a.sleeping = True
-    clock = Clock()
+    clock = Clock(tick_duration=300.0)
     clock.seek(tick=12)
     apply_passive_decay(a, clock)
     assert a.needs.energy == pytest.approx(80.0)  # 78+8=86 → clamp 80
+
+
+def test_passive_decay_default_duration_triggers_every_3600_ticks():
+    """tick_duration=1.0（默认）→ 每游戏小时 = 3600 tick 触发一次。"""
+    a = _agent()
+    clock = Clock()  # tick_duration 默认 1.0
+    clock.seek(tick=3599)
+    apply_passive_decay(a, clock)
+    assert a.needs.energy == pytest.approx(50.0)  # 未触发
+    clock.seek(tick=3600)
+    apply_passive_decay(a, clock)
+    assert a.needs.energy == pytest.approx(48.0)  # -2
+    assert a.needs.satiety == pytest.approx(47.0)  # -3
 
 
 # ---------- sleep_cycle ----------
@@ -168,6 +181,99 @@ def test_sleep_cycle_wakes_when_energy_high():
     clock.seek(tick=5)
     assert sleep_cycle(a, World(20, 20), clock) is None
     assert a.sleeping is False
+
+
+# ---------- sleep_cycle · 夜间节律（night_rhythm） ----------
+
+def test_sleep_cycle_night_rhythm_sleeps_at_23_full_satiety():
+    """夜间节律：23:00 起无论饱腹/体力都强制入睡（饱腹充足也睡）。"""
+    a = _agent(home="home_01", x=2.5, y=2.0)  # 已在家
+    a.needs.energy = 90.0
+    a.needs.satiety = 90.0  # 饱腹充足
+    places = load_places({"buildings": [{"id": "home_01", "name": "小屋", "rect": [1.0, 1.0, 3.0, 2.0]}]})
+    clock = Clock()
+    clock.seek(game_seconds=23 * 3600)
+    act = sleep_cycle(a, World(20, 20), clock, places, night_rhythm=True)
+    assert act is not None and act.kind == "idle"
+    assert a.sleeping is True
+    assert a.night_sleep is True
+
+
+def test_sleep_cycle_night_rhythm_forced_move_home_at_23():
+    """夜间节律：23:00 不在家 → 强制走向家（不饿也回家）。"""
+    a = _agent(home="home_01", x=10.0, y=10.0)
+    a.needs.energy = 90.0
+    a.needs.satiety = 90.0
+    places = load_places({"buildings": [{"id": "home_01", "name": "小屋", "rect": [1.0, 1.0, 3.0, 2.0]}]})
+    clock = Clock()
+    clock.seek(game_seconds=23 * 3600)
+    act = sleep_cycle(a, World(20, 20), clock, places, night_rhythm=True)
+    assert act is not None and act.kind == "move_place" and act.target == "home_01"
+    assert not a.sleeping
+
+
+def test_sleep_cycle_night_rhythm_no_sleep_at_22():
+    """夜间节律：22:00 不在窗口 → 不强制入睡（饱腹充足不睡）。"""
+    a = _agent()
+    a.needs.energy = 90.0
+    a.needs.satiety = 90.0
+    clock = Clock()
+    clock.seek(game_seconds=22 * 3600)
+    assert sleep_cycle(a, World(20, 20), clock, night_rhythm=True) is None
+    assert not a.sleeping
+
+
+def test_sleep_cycle_night_rhythm_off_at_23_no_sleep():
+    """默认 night_rhythm=False：23:00 饱腹充足不入睡（窗口外/关闭恢复现状）。"""
+    a = _agent()
+    a.needs.energy = 90.0
+    a.needs.satiety = 90.0
+    clock = Clock()
+    clock.seek(game_seconds=23 * 3600)
+    assert sleep_cycle(a, World(20, 20), clock) is None
+    assert not a.sleeping
+
+
+def test_sleep_cycle_night_rhythm_stays_asleep_before_6():
+    """夜间节律：05:59 前保持睡（体力已恢复也不醒）。"""
+    a = _agent()
+    a.sleeping = True
+    a.sleep_start_tick = 0
+    a.night_sleep = True  # 夜间窗口入睡者
+    a.needs.energy = 95.0
+    clock = Clock()
+    clock.seek(game_seconds=5 * 3600 + 3599)  # 05:59
+    act = sleep_cycle(a, World(20, 20), clock, night_rhythm=True)
+    assert act is not None and act.kind == "idle"
+    assert a.sleeping is True
+
+
+def test_sleep_cycle_night_rhythm_wakes_at_6():
+    """夜间节律：06:00 醒（体力未恢复也强制醒）。"""
+    a = _agent()
+    a.sleeping = True
+    a.sleep_start_tick = 0
+    a.night_sleep = True  # 夜间窗口入睡者
+    a.needs.energy = 40.0
+    clock = Clock()
+    clock.seek(game_seconds=6 * 3600)
+    assert sleep_cycle(a, World(20, 20), clock, night_rhythm=True) is None
+    assert a.sleeping is False
+
+
+def test_night_rhythm_daytime_emergency_sleep_not_woken():
+    """回归：白天应急入睡（energy<=15、night_sleep=False）在 night_rhythm=True 下不被 6 点逻辑唤醒。"""
+    a = _agent()
+    a.needs.energy = 10.0  # ≤15 应急入睡
+    a.sleeping = True
+    a.night_sleep = False
+    clock = Clock()
+    clock.seek(game_seconds=14 * 3600)  # 14:00 白天
+    a.sleep_start_tick = clock.tick
+    act = sleep_cycle(a, World(20, 20), clock, night_rhythm=True)
+    assert a.sleeping is True       # 仍睡着，未被 hour>=6 逻辑唤醒
+    assert a.night_sleep is False
+    assert act is not None and act.kind == "idle"
 
 
 def test_sleep_events_emitted_on_transitions(tmp_path):
