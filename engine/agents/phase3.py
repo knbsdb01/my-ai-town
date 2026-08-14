@@ -1,6 +1,7 @@
 """Phase 3 编排：交互式循环（移动+言语传播）+ 反思 + 规划。"""
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from engine.core.clock import Clock
@@ -37,13 +38,14 @@ def run_phase3_tick(
         move_step=move_step, speak_radius=speak_radius, world_facts=world_facts,
     )
 
-    # 2) 反思（阈值触发 + R15 冷却：两次反思间隔 ≥ 6 tick，防高频 LLM 开销）
-    for a in agents:
-        if clock.tick - a.last_reflect_tick < 6:
-            continue
-        reflect(a, llm, bus, clock, threshold=reflect_threshold)
+    # 2) 反思（阈值触发 + R15 冷却：两次反思间隔 ≥ 6 tick；R16 并发：agent 间并行，
+    #    每个 worker 只触碰自己的记忆/字段，事件经 EventBus 锁内落盘）
+    due = [a for a in agents if clock.tick - a.last_reflect_tick >= 6]
+    if due:
+        with ThreadPoolExecutor(max_workers=min(len(due), 8)) as ex:
+            list(ex.map(lambda a: reflect(a, llm, bus, clock, threshold=reflect_threshold), due))
 
-    # 3) 规划（节奏触发，日界简化）
+    # 3) 规划（节奏触发，日界简化；R16 并发同上）
     if clock.tick > 0 and clock.tick % plan_every == 0:
-        for a in agents:
-            plan_daily(a, llm, bus, clock, world_context=world_context)
+        with ThreadPoolExecutor(max_workers=min(len(agents), 8)) as ex:
+            list(ex.map(lambda a: plan_daily(a, llm, bus, clock, world_context=world_context), agents))
