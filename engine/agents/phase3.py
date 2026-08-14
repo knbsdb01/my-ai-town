@@ -37,8 +37,10 @@ def run_phase3_tick(
         move_step=move_step, speak_radius=speak_radius, world_facts=world_facts,
     )
 
-    # 2) 反思（阈值触发）
+    # 2) 反思（阈值触发 + R15 冷却：两次反思间隔 ≥ 6 tick，防高频 LLM 开销）
     for a in agents:
+        if clock.tick - a.last_reflect_tick < 6:
+            continue
         reflect(a, llm, bus, clock, threshold=reflect_threshold)
 
     # 3) 规划（节奏触发，日界简化）

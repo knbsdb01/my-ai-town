@@ -256,12 +256,13 @@ def test_avoid_agent_speak_broadcast_without_neighbor_stays_speak():
     assert out.kind == "speak"
 
 
-def test_avoid_beats_speak_gate_far_target():
-    # avoid 优先级 > speak 门控：想 speak 到远处目标 c，但邻居 b 在 AVOID_RADIUS 内。
-    # 若 speak 门控先于 avoid，会被转成 move→c；正确行为是 move_away（而非 move toward 或 speak）。
+def test_avoid_close_speak_to_far_target_stays_move_away():
+    # R14-1：近距离（≤ AVOID_CLOSE）只对「就近发言」保留 speak——广播/目标 None、目标不存在
+    # 或目标 ≤ SPEAK_DISTANCE；对远处目标（>SPEAK_DISTANCE）仍 move_away，
+    # 否则会被 speak 距离门控转成走向人群，与 avoid 人设冲突。
     world = World(20, 20)
     a = Agent("a", "A", "tester", "avoid people", x=5.0, y=5.0)
-    b = Agent("b", "B", "tester", "plan", x=6.0, y=5.0)   # 邻居，距离 1.0 <= AVOID_RADIUS
+    b = Agent("b", "B", "tester", "plan", x=6.0, y=5.0)   # 邻居，距离 1.0 <= AVOID_CLOSE
     c = Agent("c", "C", "tester", "plan", x=15.0, y=5.0)  # speak 目标，距离 10.0 > SPEAK_DISTANCE
     for ag in (a, b, c):
         world.add_entity(ag.agent_id, ag.x, ag.y)

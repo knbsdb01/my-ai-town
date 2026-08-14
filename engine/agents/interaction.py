@@ -321,7 +321,10 @@ def world_tick_interactive(
         elif action.kind == "speak":
             text = action.text
             a.stuck_ticks = 0
-            bus.emit(Event(type=EventType.AGENT_SPEAK, conversation_id=None, payload={"speaker": a.name, "text": text}, **_context(clock, a)))
+            # R15：发言带 target（conversation 轻量方案——可归因"对谁说"）
+            bus.emit(Event(type=EventType.AGENT_SPEAK, conversation_id=None,
+                           payload={"speaker": a.name, "text": text, "target": action.target},
+                           **_context(clock, a)))
             utterances.append((a, action.target, text))
             a.memory.add(Memory(description=f"{a.name} said: '{text}'", created_tick=clock.tick, last_access_tick=clock.tick, importance=5.0))
             a.recent_speech.append(text)

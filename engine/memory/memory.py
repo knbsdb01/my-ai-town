@@ -66,6 +66,8 @@ def _minmax_normalize(values: list[float]) -> list[float]:
 class MemoryStream:
     """agent 完整记忆序列。"""
 
+    MAX_MEMORIES = 80  # R15：记忆容量上限——超限时丢弃最低重要性的 observation 类记忆
+
     def __init__(self, decay: float = 0.995, weights: tuple[float, float, float] = (1.0, 1.0, 1.0)):
         self.decay = decay
         self.w_recency, self.w_importance, self.w_relevance = weights
@@ -79,6 +81,13 @@ class MemoryStream:
         if not memory.id:
             memory.id = f"m{len(self.memories)}"
         self.memories.append(memory)
+        # R15：容量修剪——只丢最低重要性的 observation（保留 reflection/plan 与高分记忆），
+        # 长期运行下反思 prompt 不再随 tick 线性膨胀
+        if len(self.memories) > self.MAX_MEMORIES:
+            droppable = [m for m in self.memories if m.memory_type == "observation"]
+            if droppable:
+                victim = min(droppable, key=lambda m: m.importance)
+                self.memories.remove(victim)
 
     def retrieve(self, query: str, k: int = 3, current_tick: int = 0) -> list[ScoredMemory]:
         if not self.memories:
