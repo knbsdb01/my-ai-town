@@ -56,6 +56,7 @@ def build_serve_args(args: argparse.Namespace) -> SimpleNamespace:
         mock=False,  # 生产强制真实 DeepSeek，不允许 mock
         events=args.events,
         content=args.content,
+        map=args.map,
         agents=args.agents,
         tick_interval=args.tick_interval,
         host=args.host,
@@ -91,6 +92,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--port", type=int, default=int(os.environ.get("TOWN_PORT", "8080")))
     parser.add_argument("--agents", type=int, default=int(os.environ.get("TOWN_AGENTS", "5")))
     parser.add_argument("--content", default="data/town.json")
+    parser.add_argument("--map", default="data/map.json",
+                        help="地图布景内容 JSON（纯展示层，缺失回退空地图）")
     parser.add_argument("--events", default=DEFAULT_EVENTS)
     parser.add_argument("--static-dir", default="frontend/dist")
     parser.add_argument("--tick-interval", type=float, default=1.0)

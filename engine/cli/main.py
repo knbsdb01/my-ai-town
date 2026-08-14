@@ -293,6 +293,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
     from engine.core.clock import Clock
     from engine.core.event_bus import EventBus
     from engine.core.jsonl_writer import JsonlWriter
+    from engine.core.map_content import load_map
     from engine.llm.config import load_dotenv
     from engine.llm.logged import LoggedLLMClient
     from engine.server import TownRuntime, serve
@@ -309,6 +310,15 @@ def cmd_serve(args: argparse.Namespace) -> int:
     bus = EventBus(writer)
     clock = Clock(tick_duration=1.0)
     world, agents = build_demo_world(args.agents, content_path=args.content)
+
+    # 地图布景内容（纯展示）：文件缺失回退空地图；尺寸与内容世界不一致时忽略布景
+    map_content = load_map(args.map, width=world.width, height=world.height)
+    mw, mh = map_content["world"]["width"], map_content["world"]["height"]
+    if (mw, mh) != (world.width, world.height):
+        print(f"warning: 地图尺寸 {mw}x{mh} 与内容世界 {world.width}x{world.height} "
+              f"不一致，忽略地图布景（{args.map}）", file=sys.stderr)
+        map_content = load_map(None, width=world.width, height=world.height)
+
     town = Town(world=world, clock=clock)
     for a in agents:
         town.add_agent(a)
@@ -320,7 +330,8 @@ def cmd_serve(args: argparse.Namespace) -> int:
     }))
 
     runtime = TownRuntime(agents=agents, world=world, clock=clock, llm=llm, bus=bus,
-                          tick_interval=args.tick_interval, town=town, cmds=cmds)
+                          tick_interval=args.tick_interval, town=town, cmds=cmds,
+                          map_content=map_content)
     runtime.start()
     server = serve(runtime, host=args.host, port=args.port, static_dir=args.static_dir)
     static_note = "on" if args.static_dir and os.path.isdir(args.static_dir) else "off (dir missing)"
@@ -422,6 +433,8 @@ def build_parser() -> argparse.ArgumentParser:
     sv.add_argument("--agents", type=int, default=5)
     sv.add_argument("--content", default="data/town.json",
                     help="内容 JSON 文件（世界尺寸 + agents + seed_memories）")
+    sv.add_argument("--map", default="data/map.json",
+                    help="地图布景内容 JSON（纯展示层，缺失回退空地图）")
     sv.add_argument("--tick-interval", type=float, default=1.0)
     sv.add_argument("--mock", action="store_true", help="用 Mock LLM；默认真实 DeepSeek")
     sv.add_argument("--events", default="data/serve.jsonl")

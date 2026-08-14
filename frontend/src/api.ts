@@ -67,6 +67,27 @@ export interface Summary {
   reports: unknown[]
 }
 
+export interface MapBuilding {
+  id: string
+  name: string
+  rect: number[]
+  roof: string
+  wall: string
+  sign: string | null
+}
+
+export interface MapContent {
+  schema_version: number
+  world: { width: number; height: number }
+  palette: Record<string, string>
+  roads: { rect: number[]; kind: string }[]
+  plaza: { center: number[]; radius: number } | null
+  ponds: { center: number[]; radius: number }[]
+  buildings: MapBuilding[]
+  lamps: { id: string; pos: number[] }[]
+  decor: { kind: string; pos: number[] }[]
+}
+
 const envBase = import.meta.env.VITE_API_BASE
 const baseUrl = (
   typeof envBase === 'string' && envBase.trim() ? envBase.trim() : DEFAULT_BASE_URL
@@ -101,6 +122,10 @@ async function postJson<T>(path: string, payload: unknown): Promise<T> {
 
 export function fetchState(): Promise<TownState> {
   return getJson<TownState>('/state')
+}
+
+export function fetchMap(): Promise<MapContent> {
+  return getJson<MapContent>('/map')
 }
 
 export function fetchSummary(): Promise<Summary> {

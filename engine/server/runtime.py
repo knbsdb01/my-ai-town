@@ -10,6 +10,7 @@ from engine.commands.commands import CommandHandler
 from engine.core.event import Event
 from engine.core.event_bus import EventBus
 from engine.core.event_types import EventType
+from engine.core.map_content import load_map
 from engine.core.world import Position
 from engine.town import Town
 
@@ -31,6 +32,7 @@ class TownRuntime:
         tick_interval: float = 1.0,
         town: Town | None = None,
         cmds: CommandHandler | None = None,
+        map_content: dict[str, Any] | None = None,
     ) -> None:
         self.agents = list(agents)
         self.world = world
@@ -38,6 +40,11 @@ class TownRuntime:
         self.llm = llm
         self.bus = bus
         self.tick_interval = tick_interval
+        # 地图布景内容（纯展示层）：缺省回退空地图（世界尺寸取运行时世界）
+        self.map_content = (
+            map_content if map_content is not None
+            else load_map(None, width=world.width, height=world.height)
+        )
 
         self.town = town if town is not None else self._build_town(world, clock, agents)
         self.cmds = cmds if cmds is not None else CommandHandler(self.town, bus)
@@ -141,6 +148,10 @@ class TownRuntime:
             "event_buffer_len": len(self._events),
             "players": {sid: dict(entry) for sid, entry in self.players.items()},
         }
+
+    def map_payload(self) -> dict[str, Any]:
+        """地图布景内容（纯展示层，前端渲染用；不参与模拟）。"""
+        return dict(self.map_content)
 
     def agent_detail(self, agent_id: str) -> dict[str, Any]:
         """单个 agent 的富状态：身份/计划/位置/指令/最近发言 + 记忆流（created_tick 降序）。"""

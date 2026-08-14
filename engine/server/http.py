@@ -184,6 +184,8 @@ class TownHTTPHandler(BaseHTTPRequestHandler):
             path = self.path.split("?", 1)[0]
             if path == "/state":
                 self._send_json(self.runtime.state())
+            elif path == "/map":
+                self._send_json(self.runtime.map_payload())
             elif path == "/summary":
                 self._send_json(_build_summary(self.runtime))
             elif path == "/events":

@@ -9,7 +9,7 @@ import { ObservationPanel } from './components/ObservationPanel'
 import { PlayPanel } from './components/PlayPanel'
 import './App.css'
 
-const STATE_INTERVAL_MS = 500
+const STATE_INTERVAL_MS = 250
 
 function App() {
   const [state, setState] = useState<TownState | null>(null)

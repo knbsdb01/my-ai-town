@@ -15,7 +15,7 @@ from engine.llm.logged import LoggedLLMClient
 from engine.server import TownRuntime, serve
 
 
-def _start(tmp_path, n_agents=2, tick_interval=0.05):
+def _start(tmp_path, n_agents=2, tick_interval=0.05, map_content=None):
     path = str(tmp_path / "events.jsonl")
     world, agents = build_demo_world(n_agents)
     clock = Clock()
@@ -23,7 +23,7 @@ def _start(tmp_path, n_agents=2, tick_interval=0.05):
     bus = EventBus(writer)
     llm = LoggedLLMClient(MockLLMClient(reply="walk around the town"), bus, model="mock")
     runtime = TownRuntime(agents=agents, world=world, clock=clock, llm=llm, bus=bus,
-                          tick_interval=tick_interval)
+                          tick_interval=tick_interval, map_content=map_content)
     server = serve(runtime, host="127.0.0.1", port=0)
     port = server.server_address[1]
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -507,6 +507,48 @@ def test_static_serves_correct_mime(tmp_path):
                 resp.read()
             finally:
                 conn.close()
+    finally:
+        _stop(server, runtime, writer)
+
+
+def test_map_endpoint_defaults_empty(tmp_path):
+    runtime, server, thread, port, writer = _start(tmp_path)
+    try:
+        status, raw = _request(port, "GET", "/map")
+        assert status == 200
+        body = json.loads(raw.decode("utf-8"))
+        # 未提供 map_content → 回退空地图，世界尺寸与运行时一致（build_demo_world 默认 20x20）
+        assert body["world"] == {"width": 20, "height": 20}
+        assert body["buildings"] == []
+        assert body["roads"] == [] and body["decor"] == []
+    finally:
+        _stop(server, runtime, writer)
+
+
+def test_map_endpoint_serves_content(tmp_path):
+    content = {
+        "schema_version": 1,
+        "world": {"width": 20, "height": 20},
+        "palette": {"grass": "#7cae6a"},
+        "roads": [{"rect": [0.0, 9.0, 20.0, 2.0], "kind": "main"}],
+        "plaza": {"center": [10.0, 10.0], "radius": 3.2},
+        "ponds": [],
+        "buildings": [
+            {"id": "cafe", "name": "咖啡馆", "rect": [0.6, 0.6, 3.6, 2.8],
+             "roof": "#c24f45", "wall": "#f4e3c1", "sign": "☕"},
+        ],
+        "lamps": [{"id": "l1", "pos": [7.4, 7.4]}],
+        "decor": [{"kind": "tree", "pos": [4.4, 3.8]}],
+    }
+    runtime, server, thread, port, writer = _start(tmp_path, map_content=content)
+    try:
+        status, raw = _request(port, "GET", "/map")
+        assert status == 200
+        body = json.loads(raw.decode("utf-8"))
+        assert body["buildings"][0]["id"] == "cafe"
+        assert body["buildings"][0]["name"] == "咖啡馆"
+        assert body["plaza"]["radius"] == 3.2
+        assert body["decor"][0]["kind"] == "tree"
     finally:
         _stop(server, runtime, writer)
 
