@@ -51,48 +51,66 @@ export function InjectionConsole() {
 
   return (
     <section className="injection-console">
-      <h2>注入台（神视角）</h2>
-      <div className="console-form">
-        <label className="console-field">
-          <span>命令</span>
-          <select value={name} onChange={(e) => setName(e.target.value)}>
-            {COMMANDS.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="console-field">
-          <span>args（JSON）</span>
-          <textarea
-            value={argsText}
-            onChange={(e) => setArgsText(e.target.value)}
-            rows={4}
-            spellCheck={false}
-          />
-        </label>
-        <label className="console-field">
-          <span>幂等键（可选）</span>
-          <input value={idem} onChange={(e) => setIdem(e.target.value)} placeholder="idempotency_key" />
-        </label>
-        <button onClick={submit} disabled={busy}>
-          {busy ? '提交中…' : '提交命令'}
-        </button>
+      <div className="play-body">
+        <div className="console-quick">
+          <button className="btn-ghost" onClick={() => void run('set_clock', { action: 'pause' })}>
+            ⏸ 暂停
+          </button>
+          <button className="btn-ghost" onClick={() => void run('set_clock', { action: 'resume' })}>
+            ▶️ 继续
+          </button>
+          <button className="btn-ghost" onClick={() => void run('set_clock', { action: 'set_speed', speed: 5 })}>
+            ⏩ 加速 x5
+          </button>
+          <button className="btn-ghost" onClick={() => void run('set_clock', { action: 'seek', game_seconds: 28800 })}>
+            🌅 跳到早晨
+          </button>
+          <button className="btn-ghost" onClick={() => void run('set_clock', { action: 'seek', game_seconds: 79200 })}>
+            🌙 跳到夜晚
+          </button>
+          <button className="btn-ghost" onClick={() => void run('set_world_state', { key: 'weather', value: 'rainy' })}>
+            🌧 天气=雨
+          </button>
+          <button className="btn-ghost" onClick={() => void run('set_world_state', { key: 'weather', value: 'snowy' })}>
+            ❄️ 天气=雪
+          </button>
+          <button className="btn-ghost" onClick={() => void run('set_world_state', { key: 'weather', value: 'sunny' })}>
+            ☀️ 天气=晴
+          </button>
+        </div>
+        <div className="console-form">
+          <label className="console-field">
+            <span>命令</span>
+            <select value={name} onChange={(e) => setName(e.target.value)}>
+              {COMMANDS.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="console-field">
+            <span>args（JSON）</span>
+            <textarea
+              value={argsText}
+              onChange={(e) => setArgsText(e.target.value)}
+              rows={3}
+              spellCheck={false}
+            />
+          </label>
+          <label className="console-field">
+            <span>幂等键（可选）</span>
+            <input value={idem} onChange={(e) => setIdem(e.target.value)} placeholder="idempotency_key" />
+          </label>
+          <div className="console-quick">
+            <button className="btn" onClick={submit} disabled={busy}>
+              {busy ? '提交中…' : '⚡ 提交命令'}
+            </button>
+          </div>
+        </div>
+        {result && <pre className="console-result">{result}</pre>}
+        {error && <div className="console-error">{error}</div>}
       </div>
-      <div className="console-quick">
-        <button onClick={() => void run('set_clock', { action: 'pause' })}>暂停</button>
-        <button onClick={() => void run('set_clock', { action: 'resume' })}>继续</button>
-        <button onClick={() => void run('set_clock', { action: 'set_speed', speed: 5 })}>加速 x5</button>
-        <button onClick={() => void run('set_world_state', { key: 'weather', value: 'rainy' })}>
-          天气=雨
-        </button>
-        <button onClick={() => void run('set_world_state', { key: 'weather', value: 'sunny' })}>
-          天气=晴
-        </button>
-      </div>
-      {result && <pre className="console-result">{result}</pre>}
-      {error && <div className="console-error">{error}</div>}
     </section>
   )
 }

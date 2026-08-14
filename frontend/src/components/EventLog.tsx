@@ -53,6 +53,12 @@ function fromSummary(summary: Summary): LogEntry[] {
   return list
 }
 
+const KIND_LABEL: Record<EntryKind, string> = {
+  action: '行动',
+  speak: '说话',
+  decision: '决策',
+}
+
 export function EventLog() {
   const [entries, setEntries] = useState<LogEntry[]>([])
   const [reconnecting, setReconnecting] = useState(false)
@@ -100,11 +106,7 @@ export function EventLog() {
   }, [])
 
   return (
-    <footer className="event-log">
-      <h2>
-        事件日志
-        {reconnecting && <span className="event-reconnect">· SSE 重连中…</span>}
-      </h2>
+    <section className="event-log">
       <div className="event-log-scroll">
         {entries.length === 0 ? (
           <div className="event-empty">等待事件…</div>
@@ -113,12 +115,13 @@ export function EventLog() {
             <div key={entry.key + ':' + i} className={'event-row ' + entry.kind}>
               <span className="event-tick">t{entry.tick}</span>
               <span className="event-agent">{entry.agent}</span>
-              <span className="event-kind">{entry.kind}</span>
+              <span className="event-kind">{KIND_LABEL[entry.kind]}</span>
               <span className="event-text">{entry.text}</span>
+              {reconnecting && i === 0 && <span className="event-reconnect">· SSE 重连中…</span>}
             </div>
           ))
         )}
       </div>
-    </footer>
+    </section>
   )
 }

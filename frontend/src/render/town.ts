@@ -17,20 +17,18 @@ import {
   ambientColor, clamp, daylightFactor, easeOutCubic, hexNum, makeGlowTexture,
   makeVignetteTexture, mixRgb, rgbToHex, shade,
 } from './ambient'
+import { BODY_COLORS, PLAYER_BODY, hashId } from './colors'
 import { drawMap } from './map'
 import type { StaticItem } from './map'
 import { WeatherFX, weatherFromFacts } from './weather'
 import type { WeatherKind } from './weather'
 
-const BODY_COLORS = ['#e0a83c', '#7fae5c', '#d97a9e', '#6f9fd8', '#9b8adf', '#d9c05c', '#5cb8b0', '#c98a5c']
 const HAIR_COLORS = ['#5b4636', '#2f2a26', '#7a4a2b', '#3b3b45', '#8a6d3b']
 const SKIN_COLORS = ['#f2c99b', '#e8b48a', '#f7d7b8']
-const PLAYER_BODY = '#ff8c00'
 const TWEEN_MS = 420
 const SPEAK_TTL = 4600
 const CHIP_TTL = 2600
 const THINK_TTL = 12000
-const HINT_TEXT = '本地玩家 player-1：WASD / 方向键移动 · 点击地面行走 · 点击居民查看'
 
 const FALLBACK_MAP: MapContent = {
   schema_version: 1,
@@ -42,12 +40,6 @@ const FALLBACK_MAP: MapContent = {
   buildings: [],
   lamps: [],
   decor: [],
-}
-
-function hashId(id: string): number {
-  let h = 7
-  for (let i = 0; i < id.length; i += 1) h = (h * 31 + id.charCodeAt(i)) >>> 0
-  return h
 }
 
 interface Entity {
@@ -96,7 +88,6 @@ export class TownRenderer {
   private fxLayer = new Container()
   private glowLayer = new Container()
   private overlay = new Container()
-  private toast = new Container()
 
   private ambientRect = new Graphics()
   private vignette = new Sprite()
@@ -180,29 +171,14 @@ export class TownRenderer {
 
     app.stage.addChild(
       this.ground, this.worldLayer, this.ambientLayer,
-      this.fxLayer, this.glowLayer, this.vignette, this.overlay, this.toast,
+      this.fxLayer, this.glowLayer, this.vignette, this.overlay,
     )
 
-    this.buildToast()
     this.setMap(null)
 
     app.renderer.on('resize', this.layout)
     app.ticker.add(this.tick)
     this.layout()
-  }
-
-  private buildToast(): void {
-    const g = new Graphics()
-    const label = new Text({ text: HINT_TEXT, style: { fontSize: 12, fill: 0xf6ead2 } })
-    const padX = 10
-    const padY = 6
-    g.roundRect(0, 0, label.width + padX * 2, label.height + padY * 2, 8)
-      .fill({ color: 0x2a2236, alpha: 0.72 })
-    g.roundRect(0, 0, label.width + padX * 2, label.height + padY * 2, 8)
-      .stroke({ width: 1, color: 0xc9a36a, alpha: 0.6 })
-    label.position.set(padX, padY)
-    this.toast.addChild(g, label)
-    this.toast.position.set(12, 12)
   }
 
   setMap(map: MapContent | null): void {
@@ -667,8 +643,6 @@ export class TownRenderer {
         return this.overlay
       case 'vignette':
         return this.vignette
-      case 'toast':
-        return this.toast
       default:
         return null
     }

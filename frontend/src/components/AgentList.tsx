@@ -1,4 +1,5 @@
 import type { AgentState } from '../api'
+import { bodyColorFor } from '../render/colors'
 
 interface AgentListProps {
   agents: AgentState[]
@@ -8,8 +9,11 @@ interface AgentListProps {
 
 export function AgentList({ agents, selectedAgentId, onSelectAgent }: AgentListProps) {
   return (
-    <aside className="agent-list">
-      <h2>居民（{agents.length}）</h2>
+    <section className="agent-list">
+      <h2>
+        <span>居民</span>
+        <span style={{ color: 'var(--muted)', fontWeight: 400 }}>{agents.length} 人</span>
+      </h2>
       <ul>
         {agents.map((agent) => (
           <li
@@ -18,6 +22,7 @@ export function AgentList({ agents, selectedAgentId, onSelectAgent }: AgentListP
             onClick={() => onSelectAgent(agent.id)}
           >
             <div className="agent-head">
+              <span className="agent-dot" style={{ background: bodyColorFor(agent.id) }} />
               <span className="agent-name">{agent.name}</span>
               <span className="agent-coord">
                 ({agent.x.toFixed(1)}, {agent.y.toFixed(1)})
@@ -30,6 +35,6 @@ export function AgentList({ agents, selectedAgentId, onSelectAgent }: AgentListP
           </li>
         ))}
       </ul>
-    </aside>
+    </section>
   )
 }

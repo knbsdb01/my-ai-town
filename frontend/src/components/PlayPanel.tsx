@@ -2,18 +2,41 @@ import { useState } from 'react'
 import { sendInput } from '../api'
 import type { InputPayload } from '../api'
 
+const LOCAL_PLAYER = 'player-1'
+
 export function PlayPanel() {
+  // 本地玩家快捷发言
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [result, setResult] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  // 高级模式（AI 化身 / 指定玩家）
+  const [advanced, setAdvanced] = useState(false)
   const [kind, setKind] = useState<'player' | 'ai'>('player')
   const [sourceId, setSourceId] = useState('')
   const [action, setAction] = useState<'speak' | 'move'>('speak')
-  const [text, setText] = useState('')
+  const [advText, setAdvText] = useState('')
   const [x, setX] = useState('')
   const [y, setY] = useState('')
-  const [result, setResult] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
 
-  const submit = async () => {
+  const speak = async (): Promise<void> => {
+    if (!text.trim() || busy) return
+    setBusy(true)
+    setResult(null)
+    setError(null)
+    try {
+      const res = await sendInput({ kind: 'player', source_id: LOCAL_PLAYER, action: 'speak', text: text.trim() })
+      setResult(JSON.stringify(res, null, 2))
+      setText('')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const submitAdvanced = async (): Promise<void> => {
     if (!sourceId.trim()) {
       setError('请填写 source_id')
       return
@@ -24,8 +47,8 @@ export function PlayPanel() {
     try {
       const payload: InputPayload =
         action === 'speak'
-          ? { kind, source_id: sourceId, action, text }
-          : { kind, source_id: sourceId, action, x: Number(x), y: Number(y) }
+          ? { kind, source_id: sourceId.trim(), action, text: advText }
+          : { kind, source_id: sourceId.trim(), action, x: Number(x), y: Number(y) }
       const res = await sendInput(payload)
       setResult(JSON.stringify(res, null, 2))
     } catch (err) {
@@ -37,53 +60,77 @@ export function PlayPanel() {
 
   return (
     <section className="play-panel">
-      <h2>扮演角色</h2>
-      <div className="console-form play-form">
-        <label className="console-field">
-          <span>kind</span>
-          <select value={kind} onChange={(e) => setKind(e.target.value as 'player' | 'ai')}>
-            <option value="player">player</option>
-            <option value="ai">ai</option>
-          </select>
-        </label>
-        <label className="console-field">
-          <span>source_id</span>
+      <div className="play-body">
+        <div className="play-hint">
+          🎮 以 <b>{LOCAL_PLAYER}</b> 的身份游玩：WASD / 方向键移动 · 点击地面行走 ·
+          发言可被 6 格内的居民听到并回应。
+        </div>
+        <div className="play-speak-row">
           <input
-            value={sourceId}
-            onChange={(e) => setSourceId(e.target.value)}
-            placeholder="lucky / player-1"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') void speak()
+            }}
+            placeholder="说点什么，让小镇听见…"
           />
-        </label>
-        <label className="console-field">
-          <span>动作</span>
-          <select value={action} onChange={(e) => setAction(e.target.value as 'speak' | 'move')}>
-            <option value="speak">speak</option>
-            <option value="move">move</option>
-          </select>
-        </label>
-        {action === 'speak' ? (
-          <label className="console-field">
-            <span>text</span>
-            <input value={text} onChange={(e) => setText(e.target.value)} placeholder="说点什么…" />
-          </label>
-        ) : (
-          <div className="play-coords">
+          <button className="btn" onClick={() => void speak()} disabled={busy}>
+            {busy ? '发送中…' : '发言'}
+          </button>
+        </div>
+
+        <button className="play-advanced-toggle" onClick={() => setAdvanced((v) => !v)}>
+          {advanced ? '▾ 收起高级模式' : '▸ 高级模式：AI 化身 / 指定玩家'}
+        </button>
+
+        {advanced && (
+          <div className="console-form">
             <label className="console-field">
-              <span>x</span>
-              <input value={x} onChange={(e) => setX(e.target.value)} inputMode="decimal" />
+              <span>kind</span>
+              <select value={kind} onChange={(e) => setKind(e.target.value as 'player' | 'ai')}>
+                <option value="player">player</option>
+                <option value="ai">ai</option>
+              </select>
             </label>
             <label className="console-field">
-              <span>y</span>
-              <input value={y} onChange={(e) => setY(e.target.value)} inputMode="decimal" />
+              <span>source_id</span>
+              <input value={sourceId} onChange={(e) => setSourceId(e.target.value)} placeholder="lucky / ai-1" />
             </label>
+            <label className="console-field">
+              <span>动作</span>
+              <select value={action} onChange={(e) => setAction(e.target.value as 'speak' | 'move')}>
+                <option value="speak">speak</option>
+                <option value="move">move</option>
+              </select>
+            </label>
+            {action === 'speak' ? (
+              <label className="console-field">
+                <span>text</span>
+                <input value={advText} onChange={(e) => setAdvText(e.target.value)} placeholder="说点什么…" />
+              </label>
+            ) : (
+              <>
+                <label className="console-field">
+                  <span>x</span>
+                  <input value={x} onChange={(e) => setX(e.target.value)} inputMode="decimal" />
+                </label>
+                <label className="console-field">
+                  <span>y</span>
+                  <input value={y} onChange={(e) => setY(e.target.value)} inputMode="decimal" />
+                </label>
+              </>
+            )}
+            <div className="console-quick">
+              <button className="btn" onClick={() => void submitAdvanced()} disabled={busy}>
+                {busy ? '提交中…' : '提交输入'}
+              </button>
+            </div>
           </div>
         )}
-        <button onClick={submit} disabled={busy}>
-          {busy ? '提交中…' : '提交输入'}
-        </button>
+
+        {result && <pre className="console-result">{result}</pre>}
+        {error && <div className="console-error">{error}</div>}
       </div>
-      {result && <pre className="console-result">{result}</pre>}
-      {error && <div className="console-error">{error}</div>}
     </section>
   )
 }

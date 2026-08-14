@@ -88,28 +88,28 @@ export function ObservationPanel({ selectedAgentId }: ObservationPanelProps) {
 
   if (!selectedAgentId) {
     return (
-      <aside className="observation-panel">
+      <section className="observation-panel">
         <h2>观察面板</h2>
-        <div className="obs-empty">点击居民查看其记忆流 / 反思 / 计划。</div>
-      </aside>
+        <div className="obs-empty">点击居民查看其记忆流 / 反思 / 计划 / LLM 调用。</div>
+      </section>
     )
   }
 
   if (error) {
     return (
-      <aside className="observation-panel">
+      <section className="observation-panel">
         <h2>观察面板</h2>
         <div className="obs-error">{error}</div>
-      </aside>
+      </section>
     )
   }
 
   if (!detail) {
     return (
-      <aside className="observation-panel">
+      <section className="observation-panel">
         <h2>观察面板</h2>
         <div className="obs-empty">加载中…</div>
-      </aside>
+      </section>
     )
   }
 
@@ -125,96 +125,104 @@ export function ObservationPanel({ selectedAgentId }: ObservationPanelProps) {
   }
 
   return (
-    <aside className="observation-panel">
+    <section className="observation-panel">
       <h2>观察面板 · {detail.name}</h2>
-      <div className="obs-identity">{detail.identity}</div>
-      <div className="obs-row">
-        <span className="obs-label">计划</span>
-        <span>{detail.plan}</span>
-      </div>
-      <div className="obs-row">
-        <span className="obs-label">位置</span>
-        <span>
-          ({detail.x.toFixed(1)}, {detail.y.toFixed(1)})
-        </span>
-      </div>
-      {detail.directive && (
-        <div className="obs-row">
-          <span className="obs-label">指令</span>
-          <span>{detail.directive}</span>
-        </div>
-      )}
-      {detail.recent_speech.length > 0 && (
-        <div className="obs-section">
-          <h3>最近发言</h3>
-          <ul>
-            {detail.recent_speech.map((s, i) => (
-              <li key={i} className="obs-speech">
-                「{s}」
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      <div className="obs-section">
-        <h3>反思树（{reflections.length}）</h3>
-        <ul>
-          {reflections.length === 0 ? (
-            <li className="obs-empty">（无）</li>
-          ) : (
-            reflections.map((m) => (
-              <li key={m.id} className="obs-reflection">
-                <div className="obs-desc">{m.description}</div>
-                {evidenceIds(m).length > 0 && (
-                  <ul className="obs-evidence">
-                    {evidenceIds(m).map((eid) => (
-                      <li key={eid} className="obs-evidence-item">
-                        ↳ {byId[eid] ?? eid}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </li>
-            ))
+      <div className="obs-body">
+        <div className="obs-card">
+          <div className="obs-identity">{detail.identity}</div>
+          <div className="obs-row">
+            <span className="obs-label">计划</span>
+            <span>{detail.plan}</span>
+          </div>
+          <div className="obs-row">
+            <span className="obs-label">位置</span>
+            <span>
+              ({detail.x.toFixed(1)}, {detail.y.toFixed(1)})
+            </span>
+          </div>
+          {detail.directive && (
+            <div className="obs-row">
+              <span className="obs-label">指令</span>
+              <span>{detail.directive}</span>
+            </div>
           )}
-        </ul>
-      </div>
-      {GROUP_ORDER.map((t) => (
-        <div className="obs-section" key={t}>
-          <h3>
-            {TYPE_LABELS[t]}（{groups[t].length}）
-          </h3>
+        </div>
+
+        {detail.recent_speech.length > 0 && (
+          <div className="obs-card obs-section">
+            <h3>最近发言</h3>
+            <ul>
+              {detail.recent_speech.map((s, i) => (
+                <li key={i} className="obs-speech">
+                  「{s}」
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        <div className="obs-card obs-section">
+          <h3>反思树（{reflections.length}）</h3>
           <ul>
-            {groups[t].length === 0 ? (
+            {reflections.length === 0 ? (
               <li className="obs-empty">（无）</li>
             ) : (
-              groups[t].map((m) => (
-                <li key={m.id} className="obs-memory">
-                  <span className="obs-importance" title={'重要性 ' + m.importance}>
-                    {m.importance.toFixed(1)}
-                  </span>
-                  <span className="obs-desc">{m.description}</span>
+              reflections.map((m) => (
+                <li key={m.id} className="obs-reflection">
+                  <div className="obs-desc">{m.description}</div>
+                  {evidenceIds(m).length > 0 && (
+                    <ul className="obs-evidence">
+                      {evidenceIds(m).map((eid) => (
+                        <li key={eid} className="obs-evidence-item">
+                          ↳ {byId[eid] ?? eid}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </li>
               ))
             )}
           </ul>
         </div>
-      ))}
-      <div className="obs-section">
-        <h3>LLM 调用（{llmResponses.length}）</h3>
-        <ul>
-          {llmResponses.length === 0 ? (
-            <li className="obs-empty">（无）</li>
-          ) : (
-            llmResponses.map((r, i) => (
-              <li key={r.tick + ':' + i} className="obs-llm">
-                <span className="obs-llm-tokens">{r.total_tokens ?? 0} tok</span>
-                <span className="obs-desc">{summarize(r.content)}</span>
-              </li>
-            ))
-          )}
-        </ul>
+
+        {GROUP_ORDER.map((t) => (
+          <div className="obs-card obs-section" key={t}>
+            <h3>
+              {TYPE_LABELS[t]}（{groups[t].length}）
+            </h3>
+            <ul>
+              {groups[t].length === 0 ? (
+                <li className="obs-empty">（无）</li>
+              ) : (
+                groups[t].map((m) => (
+                  <li key={m.id} className="obs-memory">
+                    <span className="obs-importance" title={'重要性 ' + m.importance}>
+                      {m.importance.toFixed(1)}
+                    </span>
+                    <span className="obs-desc">{m.description}</span>
+                  </li>
+                ))
+              )}
+            </ul>
+          </div>
+        ))}
+
+        <div className="obs-card obs-section">
+          <h3>LLM 调用（{llmResponses.length}）</h3>
+          <ul>
+            {llmResponses.length === 0 ? (
+              <li className="obs-empty">（无）</li>
+            ) : (
+              llmResponses.map((r, i) => (
+                <li key={r.tick + ':' + i} className="obs-llm">
+                  <span className="obs-llm-tokens">{r.total_tokens ?? 0} tok</span>
+                  <span className="obs-desc">{summarize(r.content)}</span>
+                </li>
+              ))
+            )}
+          </ul>
+        </div>
       </div>
-    </aside>
+    </section>
   )
 }
