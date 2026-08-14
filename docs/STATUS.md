@@ -30,10 +30,20 @@
 ## 协作协议
 - 开发 agent：fresh subagent，给具体 spec + 文件路径，实现并跑现有测试，返回改动摘要。
 - 测试 agent：fresh subagent，为改动写新测试 + 跑全量，返回 pass/fail + 失败项。
-- 游玩 agent（AI小镇游者）：fresh subagent（天然清空上下文），读 `data/summary.json`，产出 `playtester.report`。
+- 游玩 agent（AI小镇游者）：fresh subagent（天然清空上下文），读事件日志 + HTTP 协议（/state /summary /command /input），产出 `playtester.report`（严格符合 report-schema.json）。
 - 主 agent：更新本文件 + 规划下一轮。
 
 ## 轮次记录
+- R12（多代理循环重启）：世界用真实 DeepSeek 运行（data/serve.jsonl 全新日志，http://127.0.0.1:8080）。游玩 agent 已进入体验（化身入场+对话+direct_agent/植入记忆/改天气三干预），报告迟迟未落盘（子代理疑似卡死，主 agent 已两次强制收尾）。主 agent 兜底完成日志取证分析（1286 事件 / 36 tick），客观发现：
+  - **BLOCKER（baseline）**：tick 间隔中位 12.1s（最大 32.6s），世界过慢。→ 开发 agent 已开工（决策并发化）。
+  - **MAJOR（credibility）**：Bob 永久逃离锁死——36 tick 内 36 次 move_away、0 发言 0 移动 0 idle；avoid 最高优先级规则（AVOID_RADIUS=5 对齐感知半径）在小镇密度下变成永久禁足。
+  - **MAJOR（credibility）**：Lucky 话题锁死——被玩家蓝纹奶酪触发后 tick 12→36 连续 20+ 句奶酪八卦变体，从不换题；反重复只防复述、不防话题僵化。
+  - **OK（immersion）**：玩家发言→听到→角色内回应闭环成立（tick 10 Stella/Alice/Pete 均按人设回应奶酪）；信息扩散正常；system.error=0。
+  - 已备规格：A=并发化（_uitest/r12-spec-concurrency.md，开发中）；B=Bob 逃离锁死修复；C=话题多样化；D=reflect 频率（36 tick 33 次，加剧慢速）。
+- R12 游玩报告已落盘（data/reports/playtester-20260814T140000.json，评分 credibility 6 / emergence 7 / immersion 5 / baseline 4）。新增发现与主 agent 核实结论：
+  - **采纳**：①时间刻度 1:1 太慢（提议 tick 推进 300s，一天≈288 tick）②Bob/Lucky 追逐死循环撞墙（同主 agent 分析）③direct_agent 一次性不持久（应写入高重要性记忆/plan）④Daily plan 幻觉（email/gym/bus stop 不存在，plan prompt 缺世界 schema）⑤记忆流膨胀（"moved toward X" 低价值观察应按 importance 降权/过滤）⑥conversation_id 恒 null（轻量方案：发言带 target/话题，完整会话分组后置）⑦weather 只存不用（应注入 perceive）。
+  - **不采纳（误报）**：em-dash 乱码——主 agent 字节级核实 serve.jsonl 0 乱码行、468 行正常 em-dash；游玩 agent 看到的是 PowerShell GBK 控制台显示乱码，日志本身 UTF-8 干净。
+  - R12 开发批次：wave1=并发化（开发 agent 进行中，已改 interaction/event_bus/jsonl_writer/logged）；wave2=Bob 锁死+direct_agent 持久化+记忆降权+天气感知；wave3=时间刻度+plan 世界 schema 注入+当日计划接入决策。
 - R1 开发：邻近门控（SPEAK_DISTANCE/AVOID_RADIUS、move_away、apply_interaction_rules）。测试 agent 补 9 边界用例 → 73 测试全绿。
 - R1 游玩（第4轮 AI小镇游者）：邻近门控大体生效但两处 bug——
   1) HIGH：avoid 目标失效（规则只覆盖 idle，Bob 选 move toward 人群）。

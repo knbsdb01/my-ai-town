@@ -24,6 +24,10 @@ class LoggedLLMClient:
         # 调用方可通过 _event_context 传入 tick/game_seconds/ts_game/agent_id 等归属字段
         context = params.pop("_event_context", None) or {}
         cid = uuid.uuid4().hex
+        # 并发场景（phase3 决策并发化）下，多次 chat 的 llm.request/llm.response 事件
+        # 相对顺序允许并发交错：JSONL 是「记录」而非「确定性重放源」，EventBus.emit 在
+        # 锁内分配单调唯一 seq 并原子落盘，审计回放读取的是已记录顺序（保持一致性），
+        # 不依赖并发前的交错顺序。
         self.bus.emit(Event(
             type=EventType.LLM_REQUEST,
             correlation_id=cid,

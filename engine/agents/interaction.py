@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import math
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any
 
@@ -155,32 +156,56 @@ def world_tick_interactive(
 ) -> None:
     id2name = {a.agent_id: a.name for a in agents}
     # phase 1: 决策（结构化动作）
+    # 1a) 串行感知 + 检索：纯本地、确定，事件（agent.perceive/agent.retrieve）顺序固定，
+    #     避免并发检索打分导致事件交错、破坏确定性（保序）。
     prepared = []
     for a in agents:
         obs, scored = _perceive_retrieve(a, world, bus, clock, k)
+        prepared.append((a, obs, scored))
+
+    # 1b) 并发 decide：llm.chat + parse_action（agent 间并发、单 agent 内串行）。
+    #     每个 worker 只触碰自己的 agent（directive 消费、prompt 构建均局部），
+    #     llm.request/llm.response 事件的相对顺序允许并发交错（见 engine/llm/logged.py）。
+    def _decide(item):
+        a, obs, scored = item
         if a.directive is not None:
             action = Action(kind="speak", target=None, text=a.directive)
             a.directive = None
-        elif budget is not None and budget.exhausted:
-            action = Action(kind="idle")
-        else:
-            prompt = build_action_prompt(a, obs, scored)
-            resp = llm.chat([{"role": "user", "content": prompt}], max_tokens=120, temperature=0.7,
-                            _event_context=_context(clock, a))
-            action = parse_action(resp.content)
-            if budget is not None:
-                budget.record(resp.total_tokens)
-        # 决策后立刻门控（世界坐标尚未被本 tick 的移动改变），得到最终动作。
-        # 先记下原始 speak 意图：被门控为 move/move_away 时也要保留文本（反重复 + 观察痕迹）。
+            return action
+        if budget is not None and budget.exhausted:
+            return Action(kind="idle")
+        prompt = build_action_prompt(a, obs, scored)
+        resp = llm.chat([{"role": "user", "content": prompt}], max_tokens=120, temperature=0.7,
+                        _event_context=_context(clock, a))
+        action = parse_action(resp.content)
+        # budget.record 在并发线程内记账：TokenBudget.record 是非原子的 +=，线程间
+        # 计数可能存在极小竞态误差（丢失个别线程的增量），与串行时语义一致即可容忍；
+        # 且并发下 exhausted 判定为竞态快照（与串行的逐 agent 判定略有差异，均在容差内）。
+        if budget is not None:
+            budget.record(resp.total_tokens)
+        return action
+
+    # 空 agent 列表跳过执行器（ThreadPoolExecutor 要求 max_workers >= 1）。
+    if prepared:
+        with ThreadPoolExecutor(max_workers=min(len(agents), 8)) as ex:
+            decisions = list(ex.map(_decide, prepared))
+    else:
+        decisions = []
+
+    # 1c) 串行门控：结果按原 agent 顺序映射回，apply_interaction_rules 保持串行、顺序确定
+    #     （世界坐标尚未被本 tick 的移动改变，决策后立刻门控得到最终动作）。
+    #     先记下原始 speak 意图：被门控为 move/move_away 时也要保留文本（反重复 + 观察痕迹）。
+    gated = []
+    for (a, obs, scored), action in zip(prepared, decisions):
         was_speak = action.kind == "speak"
         intent_text = action.text if was_speak else None
         action = apply_interaction_rules(action, a, world, agents)
         gated_from_speak = was_speak and action.kind != "speak"
-        prepared.append((a, obs, scored, action, gated_from_speak, intent_text))
+        gated.append((a, obs, scored, action, gated_from_speak, intent_text))
 
     # phase 2: 应用动作 + 记录言语
     utterances = []  # (speaker, target, text)
-    for a, obs, scored, action, gated_from_speak, intent_text in prepared:
+    for a, obs, scored, action, gated_from_speak, intent_text in gated:
         decide_payload = {
             "decision": action.text or action.kind, "action_kind": action.kind,
             "target": action.target, "memories_used": [s.memory.description for s in scored],

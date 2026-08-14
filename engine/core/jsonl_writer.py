@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 from typing import Any
 
 
@@ -20,17 +21,23 @@ class JsonlWriter:
         if parent:
             os.makedirs(parent, exist_ok=True)
         self._file = open(path, "a", encoding="utf-8")
+        # 并发写（phase3 决策并发化后多线程 emit）：锁住「整行写入 + flush」，
+        # 保证 JSONL 每行原子（不交错半行）、行间不重叠。
+        self._lock = threading.Lock()
 
     def write(self, obj: dict[str, Any]) -> None:
         line = json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
-        self._file.write(line + "\n")
-        self._file.flush()
+        with self._lock:
+            self._file.write(line + "\n")
+            self._file.flush()
 
     def flush(self) -> None:
-        self._file.flush()
+        with self._lock:
+            self._file.flush()
 
     def close(self) -> None:
-        self._file.close()
+        with self._lock:
+            self._file.close()
 
     def __enter__(self) -> "JsonlWriter":
         return self

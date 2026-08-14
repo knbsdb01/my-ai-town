@@ -1,6 +1,7 @@
 """EventBus：emit(event) → (a) 折叠状态 (b) 推订阅者 (c) 写 JSONL。"""
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass, field, asdict
 from typing import Any, Callable
 
@@ -44,6 +45,10 @@ class EventBus:
         self.state = state if state is not None else State()
         self._seq = 0
         self._subscribers: list[Subscriber] = []
+        # 并发 emit（phase3 决策并发化后，llm.request/llm.response 等多线程写事件）：
+        # 锁住 seq 分配 + fold + 订阅者 + 写盘整段，保证 seq 单调唯一、状态折叠与
+        # 订阅者看到的顺序一致、JSONL 每行原子。
+        self._lock = threading.Lock()
 
     @property
     def seq(self) -> int:
@@ -53,14 +58,15 @@ class EventBus:
         self._subscribers.append(fn)
 
     def emit(self, event: Event) -> Event:
-        # 写入端分配单调递增 seq
-        event.seq = self._seq
-        self._seq += 1
-        # (a) 折叠进内存状态
-        fold_state(self.state, event)
-        # (b) 推给订阅者
-        for fn in self._subscribers:
-            fn(event)
-        # (c) 写 JSONL（写入端 100% 落盘）
-        self.writer.write(event.to_dict())
+        with self._lock:
+            # 写入端分配单调递增 seq
+            event.seq = self._seq
+            self._seq += 1
+            # (a) 折叠进内存状态
+            fold_state(self.state, event)
+            # (b) 推给订阅者
+            for fn in self._subscribers:
+                fn(event)
+            # (c) 写 JSONL（写入端 100% 落盘）
+            self.writer.write(event.to_dict())
         return event
