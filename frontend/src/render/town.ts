@@ -23,6 +23,7 @@ import type { StaticItem } from './map'
 import { SmokeFX } from './smoke'
 import { WeatherFX, weatherFromFacts } from './weather'
 import type { WeatherKind } from './weather'
+import { zh } from '../zh'
 
 const HAIR_COLORS = ['#5b4636', '#2f2a26', '#7a4a2b', '#3b3b45', '#8a6d3b']
 const SKIN_COLORS = ['#f2c99b', '#e8b48a', '#f7d7b8']
@@ -407,7 +408,7 @@ export class TownRenderer {
           move_away: ['💨', '避开人群'],
           idle: ['💤', '发呆'],
         }
-        const c = chip[kind] ?? ['🌀', kind || '行动']
+        const c = chip[kind] ?? ['🌀', zh.render.action]
         this.addBubble(agentKey, c[0] + ' ' + c[1], CHIP_TTL, 'chip')
         break
       }

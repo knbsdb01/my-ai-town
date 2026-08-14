@@ -4,6 +4,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from engine.agents.needs import Needs
+from engine.agents.persona import build_persona_prompt
 from engine.core.world import World
 from engine.llm.client import LLMResponse
 from engine.memory.memory import MemoryStream, ScoredMemory
@@ -21,12 +23,32 @@ class Agent:
     plan: str
     x: float
     y: float
+    # 语言属性：枚举 "zh"/"en"，默认 zh（旧数据缺该字段时按 zh 处理）。
+    # 放在全部必填字段之后（dataclass 要求带默认值字段不得先于必填字段）。
+    language: str = "zh"
+    # 三维需求系统（阶段 B）：个体差异体力槽上限（80-120）、家（building id）、睡觉状态。
+    needs: Needs = field(default_factory=Needs)
+    max_energy: float = 100.0   # 个体差异体力槽上限（80-120）
+    home: str = ""              # 家（building id，如 home_01）
+    sleeping: bool = False      # 睡觉中
+    sleep_start_tick: int = 0   # 本次睡眠开始 tick
+    # 职业与工作地点（阶段 C）：职业中文名 + 工作地点 building id；空串=无
+    profession: str = ""
+    workplace: str = ""
+    # 喜好（阶段 D）：驱动活动/话题倾向的兴趣列表（≤3 条，中文）
+    interests: list[str] = field(default_factory=list)
+    # 工作到岗硬兜底（阶段 D minor）：工作时段连续未到岗 tick 计数（>=24 强制 go_place 上班）
+    work_missed_ticks: int = 0
+    # 持续强制到岗模式：True 时每 tick 强制 go_place 直到到达工作地点（LLM 不参与）
+    work_forced: bool = False
+    # F4 修复（阶段 C）：move_away 反复撞墙 → 强制回家冷却计数（>0 时每 tick 强制 move_place 回家）
+    home_retreat: int = 0
     memory: MemoryStream = field(default_factory=MemoryStream)
     directive: str | None = None  # 神视角 direct_agent 的一次性动作覆盖
     daily_goals: list[str] = field(default_factory=list)  # 当日计划目标（plan_daily 写入，决策 prompt 用）
     last_reflect_tick: int = 0
     heard: list[str] = field(default_factory=list)  # 本 tick 听到的他人话语
-    recent_speech: list[str] = field(default_factory=list)  # 最近发言（反重复，最多 3 条）
+    recent_speech: list[str] = field(default_factory=list)  # 最近发言（反重复，最多 10 条；F3 扩大窗口防逐字重复）
     consecutive_move_away: int = 0  # 连续 move_away 计数（疲惫效应：>=6 跳过 avoid 强制）
     last_move_target: str | None = None  # 上次 move 的目标（追逐疲劳用）
     consecutive_same_target: int = 0  # 连续朝同一目标 move 的 tick 数
@@ -58,7 +80,7 @@ class Agent:
         return self.memory.retrieve(query, k, current_tick)
 
     def build_decide_prompt(self, obs: list[str], memories: list[ScoredMemory]) -> str:
-        lines = [f"You are {self.name}. {self.identity}", f"Your current goal: {self.plan}"]
+        lines = [build_persona_prompt(self), f"Your current goal: {self.plan}"]
         lines.append("What you perceive now:")
         lines += [f"- {o}" for o in obs]
         lines.append("Relevant memories:")

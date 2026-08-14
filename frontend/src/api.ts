@@ -1,3 +1,5 @@
+import { zh } from './zh'
+
 const DEFAULT_BASE_URL = 'http://localhost:8080'
 
 export interface ClockState {
@@ -13,6 +15,7 @@ export interface AgentState {
   y: number
   plan: string
   identity: string
+  language: string
   memory_count: number
 }
 
@@ -96,7 +99,7 @@ const baseUrl = (
 async function getJson<T>(path: string): Promise<T> {
   const res = await fetch(baseUrl + path)
   if (!res.ok) {
-    throw new Error('GET ' + path + ' failed: ' + res.status + ' ' + res.statusText)
+    throw new Error(zh.api.getFailed + ' ' + path + zh.api.failed + res.status + ' ' + res.statusText)
   }
   return (await res.json()) as T
 }
@@ -115,7 +118,26 @@ async function postJson<T>(path: string, payload: unknown): Promise<T> {
   }
   if (!res.ok) {
     const msg = (data as { error?: string }).error
-    throw new Error(msg || 'POST ' + path + ' failed: ' + res.status + ' ' + res.statusText)
+    throw new Error(msg || zh.api.postFailed + ' ' + path + zh.api.failed + res.status + ' ' + res.statusText)
+  }
+  return data
+}
+
+async function putJson<T>(path: string, payload: unknown): Promise<T> {
+  const res = await fetch(baseUrl + path, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  let data: T = {} as T
+  try {
+    data = (await res.json()) as T
+  } catch {
+    data = {} as T
+  }
+  if (!res.ok) {
+    const msg = (data as { error?: string }).error
+    throw new Error(msg || zh.api.putFailed + ' ' + path + zh.api.failed + res.status + ' ' + res.statusText)
   }
   return data
 }
@@ -168,20 +190,64 @@ export interface MemoryEntry {
   metadata: Record<string, unknown>
 }
 
+export interface AgentNeeds {
+  energy: number
+  satiety: number
+  stress: number
+  max_energy: number
+  home: string
+  sleeping: boolean
+}
+
 export interface AgentDetail {
   id: string
   name: string
   identity: string
+  language: string
   plan: string
   x: number
   y: number
   directive: string | null
   recent_speech: string[]
+  needs: AgentNeeds
+  profession: string
+  workplace: string
+  interests: string[]
   memories: MemoryEntry[]
 }
 
 export function fetchAgent(id: string): Promise<AgentDetail> {
   return getJson<AgentDetail>('/agent/' + encodeURIComponent(id))
+}
+
+export interface UpdateAgentResponse {
+  ok?: boolean
+  error?: string
+  agent?: AgentDetail
+}
+
+export interface UpdateAgentFields {
+  name?: string
+  identity?: string
+  language?: string
+  max_energy?: number
+  home?: string
+  profession?: string
+  workplace?: string
+  interests?: string[]
+}
+
+export function updateAgent(
+  id: string,
+  fields?: UpdateAgentFields,
+  reset = false,
+  clearMemory = true,
+): Promise<UpdateAgentResponse> {
+  return putJson<UpdateAgentResponse>('/agent/' + encodeURIComponent(id), {
+    fields,
+    reset,
+    clear_memory: clearMemory,
+  })
 }
 
 export interface CommandResponse {

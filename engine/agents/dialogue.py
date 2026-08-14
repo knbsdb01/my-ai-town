@@ -9,10 +9,11 @@ from engine.core.event_bus import EventBus
 from engine.core.event_types import EventType
 
 from .agent import Agent
+from .persona import build_persona_prompt
 
 
 def _dialogue_prompt(speaker: Agent, listener: Agent, memories, history, opening: bool) -> str:
-    lines = [f"You are {speaker.name}. {speaker.identity}",
+    lines = [build_persona_prompt(speaker),
              f"Your current goal: {speaker.plan}",
              f"You are talking to {listener.name}. About them: {listener.identity}"]
     if memories:

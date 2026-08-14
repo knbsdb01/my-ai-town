@@ -91,7 +91,7 @@ class TownHTTPHandler(BaseHTTPRequestHandler):
 
     def _send_cors_headers(self) -> None:
         self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type")
 
     def _send_json(self, obj: Any, status: int = 200) -> None:
@@ -242,6 +242,44 @@ class TownHTTPHandler(BaseHTTPRequestHandler):
                 self._send_json({"ok": True})
             else:
                 self._send_json({"error": f"not found: {path}"}, status=404)
+        except ValueError as e:
+            try:
+                self._send_json({"ok": False, "error": str(e)}, status=400)
+            except Exception:
+                pass
+        except Exception as e:
+            try:
+                self._send_json({"error": str(e)}, status=500)
+            except Exception:
+                pass
+
+    def do_PUT(self) -> None:
+        """PUT /agent/<id>：body 为 {"fields": {name/identity/language}, "reset": bool}。
+
+        修改 agent 属性并清空记忆、原子写回 town.json（见 TownRuntime.update_agent）。
+        """
+        path = self.path.split("?", 1)[0]
+        agent_id = ""
+        try:
+            body = self._read_json_body()
+            if not isinstance(body, dict):
+                raise ValueError("JSON body must be an object")
+            if not path.startswith("/agent/"):
+                self._send_json({"error": f"not found: {path}"}, status=404)
+                return
+            agent_id = unquote(path[len("/agent/"):]).strip()
+            if not agent_id:
+                self._send_json({"error": "missing agent id"}, status=400)
+                return
+            detail = self.runtime.update_agent(
+                agent_id, fields=body.get("fields"), reset=bool(body.get("reset")),
+                clear_memory=bool(body.get("clear_memory", True)))
+            self._send_json({"ok": True, "agent": detail})
+        except KeyError:
+            try:
+                self._send_json({"error": f"agent not found: {agent_id}"}, status=404)
+            except Exception:
+                pass
         except ValueError as e:
             try:
                 self._send_json({"ok": False, "error": str(e)}, status=400)

@@ -214,6 +214,7 @@ def test_cors_headers_on_state_and_options(tmp_path):
         status, headers, _ = _request_with_headers(port, "OPTIONS", "/command")
         assert status == 204
         assert ("Access-Control-Allow-Origin", "*") in headers
-        assert ("Access-Control-Allow-Methods", "GET, POST, OPTIONS") in headers
+        # 阶段 2：PUT /agent/<id> 加入后，Allow-Methods 包含 PUT
+        assert ("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS") in headers
     finally:
         _stop(server, runtime, writer)

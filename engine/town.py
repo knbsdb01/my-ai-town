@@ -42,6 +42,7 @@ class Town:
                 aid: {
                     "name": a.name,
                     "identity": a.identity,
+                    "language": a.language,
                     "plan": a.plan,
                     "x": a.x,
                     "y": a.y,

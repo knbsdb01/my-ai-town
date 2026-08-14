@@ -309,6 +309,8 @@ def cmd_serve(args: argparse.Namespace) -> int:
     writer = JsonlWriter(args.events)
     bus = EventBus(writer)
     clock = Clock(tick_duration=args.tick_duration)
+    # 阶段 B 缺陷 3 修复：从 Day 1 06:00 早晨开局（避免凌晨 00:00 居民就活动）
+    clock.seek(game_seconds=6 * 3600)
     world, agents = build_demo_world(args.agents, content_path=args.content)
 
     # 地图布景内容（纯展示）：文件缺失回退空地图；尺寸与内容世界不一致时忽略布景
@@ -335,7 +337,8 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
     runtime = TownRuntime(agents=agents, world=world, clock=clock, llm=llm, bus=bus,
                           tick_interval=args.tick_interval, town=town, cmds=cmds,
-                          map_content=map_content, world_context=world_context)
+                          map_content=map_content, world_context=world_context,
+                          content_path=args.content)
     runtime.start()
     server = serve(runtime, host=args.host, port=args.port, static_dir=args.static_dir)
     static_note = "on" if args.static_dir and os.path.isdir(args.static_dir) else "off (dir missing)"

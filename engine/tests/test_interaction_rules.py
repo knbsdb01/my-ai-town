@@ -484,27 +484,28 @@ def test_move_away_single_neighbor_moves_full_step_away():
         assert pos.x < 5.0   # 向西远离
 
 
-def test_gated_speak_recent_speech_capped_at_three(tmp_path):
-    # speak 反复被门控为 move：意图仍入 recent_speech，且最多保留 3 条（最旧被挤出）。
+def test_gated_speak_recent_speech_capped_at_ten(tmp_path):
+    # speak 反复被门控为 move：意图仍入 recent_speech，且最多保留 10 条（最旧被挤出，F3 扩大窗口）。
     world = World(60, 60)
     a = Agent("a", "A", "tester", "plan", x=0.0, y=0.0)
     b = Agent("b", "B", "tester", "plan", x=50.0, y=0.0)
     world.add_entity(a.agent_id, a.x, a.y)
     world.add_entity(b.agent_id, b.x, b.y)
     clock = Clock()
+    texts = ["speak-%02d" % i for i in range(12)]
     replies = []
-    for text in ("first", "second", "third", "fourth"):
-        replies.append('{"action":"speak","target":"b","text":"%s"}' % text)
+    for t in texts:
+        replies.append('{"action":"speak","target":"b","text":"%s"}' % t)
         replies.append('{"action":"idle"}')  # b 每 tick 空闲
     path = str(tmp_path / "e.jsonl")
     with JsonlWriter(path) as w:
         bus = EventBus(w)
         llm = ScriptedLLM(replies)
-        for _ in range(4):
+        for _ in range(12):
             clock.advance()
             world_tick_interactive([a, b], world, bus, llm, clock)
-    assert a.recent_speech == ["second", "third", "fourth"]  # 最旧的 "first" 被挤出
-    assert len(a.recent_speech) == 3
+    assert len(a.recent_speech) == 10
+    assert a.recent_speech == texts[2:]  # 最旧的 2 条被挤出
 
 
 def test_avoid_override_move_does_not_add_recent_speech(tmp_path):

@@ -30,7 +30,8 @@
     { "id": "workshop", "name": "工坊", "rect": [16.0, 12.4, 3.4, 2.8], "roof": "#7f9c4e", "wall": "#e4e2c3", "sign": "🔨" },
     { "id": "clinic", "name": "诊所", "rect": [1.0, 15.6, 3.4, 2.8], "roof": "#cfe3ec", "wall": "#f6f1e4", "sign": "✚" },
     { "id": "home_03", "name": "小屋", "rect": [6.0, 16.6, 3.2, 2.6], "roof": "#a0522d", "wall": "#f2d8ae", "sign": null },
-    { "id": "home_04", "name": "小屋", "rect": [13.0, 16.6, 3.4, 2.6], "roof": "#c49a3f", "wall": "#f2d8ae", "sign": null }
+    { "id": "home_04", "name": "小屋", "rect": [13.0, 16.6, 3.4, 2.6], "roof": "#c49a3f", "wall": "#f2d8ae", "sign": null },
+    { "id": "home_05", "name": "小屋", "rect": [16.8, 1.2, 3.0, 2.4], "roof": "#c49a3f", "wall": "#f2d8ae", "sign": null }
   ],
   "lamps": [
     { "id": "lamp_plaza_nw", "pos": [7.4, 7.4] },

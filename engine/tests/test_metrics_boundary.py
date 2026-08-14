@@ -165,6 +165,9 @@ def test_real_event_stream_returns_unit_metrics_and_counts(tmp_path):
             '{"action":"speak","target":"bob","text":"hello bob"}',
             '{"action":"idle"}',
             '{"action":"idle"}',
+            '{"action":"speak","target":"bob","text":"hello again bob"}',
+            '{"action":"idle"}',
+            '{"action":"idle"}',
         ])
         for _ in range(2):
             clock.advance()

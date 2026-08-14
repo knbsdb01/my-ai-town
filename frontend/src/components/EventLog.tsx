@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { fetchSummary, streamEvents } from '../api'
 import type { StreamEvent, Summary } from '../api'
+import { zh } from '../zh'
 
 type EntryKind = 'action' | 'speak' | 'decision'
 
@@ -113,7 +114,7 @@ export function EventLog() {
         ) : (
           entries.map((entry, i) => (
             <div key={entry.key + ':' + i} className={'event-row ' + entry.kind}>
-              <span className="event-tick">t{entry.tick}</span>
+              <span className="event-tick">{zh.eventLog.tick} {entry.tick}</span>
               <span className="event-agent">{entry.agent}</span>
               <span className="event-kind">{KIND_LABEL[entry.kind]}</span>
               <span className="event-text">{entry.text}</span>

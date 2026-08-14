@@ -7,6 +7,7 @@ import { GameView } from './components/GameView'
 import { InjectionConsole } from './components/InjectionConsole'
 import { ObservationPanel } from './components/ObservationPanel'
 import { PlayPanel } from './components/PlayPanel'
+import { zh } from './zh'
 import './App.css'
 
 const STATE_INTERVAL_MS = 250
@@ -56,7 +57,7 @@ function App() {
           {state ? (
             <>
               <span className="chip chip-day">{state.clock.ts_game}</span>
-              <span className="chip">tick {state.clock.tick}</span>
+              <span className="chip">{zh.tick} {state.clock.tick}</span>
               {weather && <span className="chip chip-weather">🌤️ {weather}</span>}
             </>
           ) : (

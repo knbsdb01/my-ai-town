@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { sendCommand } from '../api'
+import { zh } from '../zh'
 
 const COMMANDS = [
   'set_clock',
@@ -84,7 +85,7 @@ export function InjectionConsole() {
             <select value={name} onChange={(e) => setName(e.target.value)}>
               {COMMANDS.map((c) => (
                 <option key={c} value={c}>
-                  {c}
+                  {zh.injection.commandLabels[c] ?? c} ({c})
                 </option>
               ))}
             </select>
@@ -100,7 +101,7 @@ export function InjectionConsole() {
           </label>
           <label className="console-field">
             <span>幂等键（可选）</span>
-            <input value={idem} onChange={(e) => setIdem(e.target.value)} placeholder="idempotency_key" />
+            <input value={idem} onChange={(e) => setIdem(e.target.value)} placeholder={zh.injection.idemPlaceholder} />
           </label>
           <div className="console-quick">
             <button className="btn" onClick={submit} disabled={busy}>

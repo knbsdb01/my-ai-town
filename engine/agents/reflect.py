@@ -11,6 +11,7 @@ from engine.core.event_types import EventType
 from engine.memory.memory import Memory
 
 from .agent import Agent
+from .persona import build_persona_prompt
 
 
 @dataclass
@@ -31,7 +32,7 @@ def reflect(agent: Agent, llm: Any, bus: EventBus, clock, threshold: float = 20.
 
     recent = agent.memory.memories[-50:]
     prompt_lines = ["[no prose]", "[Output only JSON]",
-                    f"You are {agent.name}, statements about you:"]
+                    build_persona_prompt(agent) + "\nStatements about you:"]
     for i, m in enumerate(recent):
         prompt_lines.append(f"Statement {i}: {m.description}")
     prompt_lines.append(f"What {num_insights} high-level insights can you infer from the above statements?")

@@ -10,6 +10,7 @@ from engine.core.event_types import EventType
 from engine.memory.memory import Memory
 
 from .agent import Agent
+from .persona import build_persona_prompt
 
 
 # 世界上下文缺省句：plan 未注入内容驱动的 world_context 时，用这段乡村设定防幻觉。
@@ -63,7 +64,7 @@ def _parse_goals(raw: str) -> list[str]:
 def plan_daily(agent: Agent, llm: Any, bus: EventBus, clock, world_context: str = "") -> list[str]:
     """为 agent 生成日计划（目标列表），存为 plan 记忆，emit agent.plan，写入 agent.daily_goals。"""
     prompt = (
-        f"You are {agent.name}. {agent.identity}\n"
+        build_persona_prompt(agent) + "\n"
         f"Your long-term goal: {agent.plan}\n"
         f"World context: {world_context or DEFAULT_WORLD_CONTEXT}\n"
         f"Write a concise daily plan with 3-5 concrete goals for today. "

@@ -20,7 +20,8 @@ class _PerAgentMock:
         content = messages[0]["content"]
         self.calls.append(content)
         for name, reply in self.reply_by_name.items():
-            if f"You are {name}" in content:
+            # 语言阶段 1 后 persona 前缀随 language 变化：zh 用「你是{name}」、en 用「You are {name}」
+            if f"你是{name}" in content or f"You are {name}" in content:
                 return LLMResponse(content=reply, model="mock")
         return LLMResponse(content='{"action":"idle"}', model="mock")
 

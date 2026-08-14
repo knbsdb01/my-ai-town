@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { sendInput } from '../api'
 import type { InputPayload } from '../api'
+import { zh } from '../zh'
 
 const LOCAL_PLAYER = 'player-1'
 
@@ -38,7 +39,7 @@ export function PlayPanel() {
 
   const submitAdvanced = async (): Promise<void> => {
     if (!sourceId.trim()) {
-      setError('请填写 source_id')
+      setError(zh.playPanel.errSourceId)
       return
     }
     setBusy(true)
@@ -86,36 +87,36 @@ export function PlayPanel() {
         {advanced && (
           <div className="console-form">
             <label className="console-field">
-              <span>kind</span>
+              <span>{zh.playPanel.kind}</span>
               <select value={kind} onChange={(e) => setKind(e.target.value as 'player' | 'ai')}>
-                <option value="player">player</option>
-                <option value="ai">ai</option>
+                <option value="player">{zh.playPanel.player}</option>
+                <option value="ai">{zh.playPanel.ai}</option>
               </select>
             </label>
             <label className="console-field">
-              <span>source_id</span>
+              <span>{zh.playPanel.sourceId}</span>
               <input value={sourceId} onChange={(e) => setSourceId(e.target.value)} placeholder="lucky / ai-1" />
             </label>
             <label className="console-field">
               <span>动作</span>
               <select value={action} onChange={(e) => setAction(e.target.value as 'speak' | 'move')}>
-                <option value="speak">speak</option>
-                <option value="move">move</option>
+                <option value="speak">{zh.playPanel.speak}</option>
+                <option value="move">{zh.playPanel.move}</option>
               </select>
             </label>
             {action === 'speak' ? (
               <label className="console-field">
-                <span>text</span>
+                <span>{zh.playPanel.text}</span>
                 <input value={advText} onChange={(e) => setAdvText(e.target.value)} placeholder="说点什么…" />
               </label>
             ) : (
               <>
                 <label className="console-field">
-                  <span>x</span>
+                  <span>{zh.playPanel.x}</span>
                   <input value={x} onChange={(e) => setX(e.target.value)} inputMode="decimal" />
                 </label>
                 <label className="console-field">
-                  <span>y</span>
+                  <span>{zh.playPanel.y}</span>
                   <input value={y} onChange={(e) => setY(e.target.value)} inputMode="decimal" />
                 </label>
               </>

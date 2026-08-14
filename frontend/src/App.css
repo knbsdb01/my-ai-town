@@ -303,6 +303,56 @@
   width: 44px;
 }
 
+/* ---------- 需求区（阶段 B：体力/饱腹/压力进度条） ---------- */
+
+.obs-needs {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.obs-needs-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.obs-sleeping {
+  color: #5b7db1;
+  font-size: 12px;
+}
+
+.need-bar {
+  flex: 1;
+  min-width: 0;
+  align-self: center;
+  height: 8px;
+  border-radius: 6px;
+  background: #f0e4c9;
+  overflow: hidden;
+}
+
+.need-fill {
+  display: block;
+  height: 100%;
+  border-radius: 6px;
+  transition: width 0.3s ease;
+}
+
+.need-value {
+  flex: none;
+  width: 56px;
+  text-align: right;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
 .obs-section h3 {
   font-size: 12px;
   letter-spacing: 1px;
@@ -368,6 +418,113 @@
   padding: 0 5px;
   font-size: 11px;
   font-variant-numeric: tabular-nums;
+}
+
+.obs-edit-btn {
+  padding: 3px 11px;
+  border-radius: 7px;
+  border: 1px solid var(--border-strong);
+  background: #fffdf6;
+  color: #5b4636;
+  font-size: 12px;
+  flex: none;
+  transition:
+    background 0.15s,
+    box-shadow 0.15s;
+}
+
+.obs-edit-btn:hover {
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(90, 60, 20, 0.2);
+}
+
+/* ---------- 编辑居民弹窗 ---------- */
+
+.edit-dialog-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(42, 35, 51, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 50;
+}
+
+.edit-dialog {
+  width: 380px;
+  max-width: calc(100vw - 40px);
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  box-shadow: 0 12px 44px rgba(20, 12, 4, 0.5);
+  padding: 16px 18px;
+}
+
+.edit-dialog h2 {
+  font-size: 14px;
+  letter-spacing: 1px;
+  color: #5b4636;
+  margin-bottom: 12px;
+}
+
+.edit-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.edit-field input,
+.edit-field select,
+.edit-field textarea {
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: #fffdf6;
+  color: var(--text);
+  outline: none;
+  resize: vertical;
+}
+
+.edit-field input:focus,
+.edit-field select:focus,
+.edit-field textarea:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(201, 106, 58, 0.18);
+}
+
+.edit-hint {
+  font-size: 12px;
+  color: var(--muted);
+  margin: 4px 0 10px;
+}
+
+.edit-error {
+  color: var(--danger);
+  font-size: 12px;
+  margin: 8px 0;
+  word-break: break-all;
+}
+
+.edit-saved {
+  color: #4a6b35;
+  font-size: 12px;
+  margin: 8px 0;
+}
+
+.edit-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.edit-actions-right {
+  display: flex;
+  gap: 8px;
 }
 
 /* ---------- 底部控制台 ---------- */
@@ -460,7 +617,7 @@
   flex: none;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
-  width: 48px;
+  width: 64px;
 }
 
 .event-agent {
@@ -573,6 +730,11 @@
   border: 1px solid var(--border-strong);
   background: #fffdf6;
   color: #5b4636;
+}
+
+.btn-ghost:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 
 .play-advanced-toggle {

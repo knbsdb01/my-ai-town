@@ -8,42 +8,43 @@ from engine.core.world import World
 from engine.memory.memory import Memory, MemoryStream
 
 from .agent import Agent
+from .needs import Needs
 
 
 PERSONAS = [
-    {"id": "lucky", "name": "Lucky", "identity": "always happy and curious, loves cheese and space travel", "plan": "hear all the gossip"},
-    {"id": "bob", "name": "Bob", "identity": "grumpy, loves trees and gardening, secretly resents never going to college", "plan": "avoid people"},
-    {"id": "stella", "name": "Stella", "identity": "charming sociopath who tricks people for money", "plan": "take advantage of others"},
-    {"id": "alice", "name": "Alice", "identity": "famous scientist, speaks in oblique riddles, comes across as forgetful", "plan": "figure out how the world works"},
-    {"id": "pete", "name": "Pete", "identity": "deeply religious, sees god or the devil everywhere", "plan": "convert everyone"},
+    {"id": "lucky", "name": "拉奇", "identity": "总是快乐又好奇，热爱奶酪和太空旅行", "plan": "hear all the gossip", "language": "zh", "max_energy": 100.0, "home": "home_01", "profession": "", "workplace": "", "interests": ["八卦消息", "奶酪", "太空旅行"]},
+    {"id": "bob", "name": "鲍勃", "identity": "脾气暴躁，热爱树木和园艺，暗自遗憾没上过大学", "plan": "avoid people", "language": "zh", "max_energy": 115.0, "home": "home_02", "profession": "工坊木匠", "workplace": "workshop", "interests": ["园艺", "独处", "木工"]},
+    {"id": "stella", "name": "斯特拉", "identity": "魅力十足的反社会者，靠骗人钱财为生", "plan": "take advantage of others", "language": "zh", "max_energy": 95.0, "home": "home_03", "profession": "咖啡馆招待", "workplace": "cafe", "interests": ["珠宝鉴定", "赚钱机会", "闲聊"]},
+    {"id": "alice", "name": "爱丽丝", "identity": "著名科学家，说话爱绕弯子打哑谜，看起来有点健忘", "plan": "figure out how the world works", "language": "zh", "max_energy": 85.0, "home": "home_04", "profession": "图书馆员", "workplace": "library", "interests": ["谜题", "科学研究", "旧书"]},
+    {"id": "pete", "name": "皮特", "identity": "虔诚的信徒，在一切事物中看到神或魔鬼的影子", "plan": "convert everyone", "language": "zh", "max_energy": 105.0, "home": "home_05", "profession": "诊所义工", "workplace": "clinic", "interests": ["布道", "祷告", "帮助病人"]},
 ]
 
 # 按人设差异化播种（回应 playtester 报告：记忆无差异化问题）
 SEED_MEMORIES: dict[str, list[tuple[str, float]]] = {
     "lucky": [
-        ("Lucky just returned from a space adventure to a cheese planet.", 7.0),
-        ("Lucky loves to gossip about the townspeople.", 6.0),
-        ("Lucky keeps a pet worm named Wiggles.", 5.0),
+        ("拉奇刚从一趟前往奶酪星球的太空冒险中归来。", 7.0),
+        ("拉奇喜欢跟镇上的人聊八卦。", 6.0),
+        ("拉奇养了一条叫威格尔斯的宠物虫。", 5.0),
     ],
     "bob": [
-        ("Bob secretly resents never having gone to college.", 8.0),
-        ("Bob spends his days gardening among his oaks and ferns.", 7.0),
-        ("Bob finds people exhausting and prefers his compost.", 6.0),
+        ("鲍勃暗自遗憾自己从没上过大学。", 8.0),
+        ("鲍勃整天在橡树和蕨类植物间打理花园。", 7.0),
+        ("鲍勃觉得和人打交道很累，他更喜欢他的堆肥。", 6.0),
     ],
     "stella": [
-        ("Stella once tricked a neighbor out of his savings.", 8.0),
-        ("Stella is always looking for the next easy mark.", 7.0),
-        ("Stella hides her schemes behind a charming smile.", 6.0),
+        ("斯特拉曾骗走一位邻居的积蓄。", 8.0),
+        ("斯特拉总在物色下一个好骗的对象。", 7.0),
+        ("斯特拉用迷人的微笑掩盖她的阴谋。", 6.0),
     ],
     "alice": [
-        ("Alice discovered a theorem no one else can understand.", 8.0),
-        ("Alice keeps forgetting where she left her lab notes.", 7.0),
-        ("Alice speaks in riddles to hide how much she knows.", 6.0),
+        ("爱丽丝发现了一个没人能看懂的定理。", 8.0),
+        ("爱丽丝老是忘记把实验笔记放在哪里。", 7.0),
+        ("爱丽丝说话爱打哑谜，好隐藏自己知道的太多。", 6.0),
     ],
     "pete": [
-        ("Pete believes he saw the devil in the town square last week.", 8.0),
-        ("Pete wants to convert everyone to his faith.", 7.0),
-        ("Pete sees the hand of god in every small event.", 6.0),
+        ("皮特相信他上周在镇广场看到了魔鬼。", 8.0),
+        ("皮特想劝所有人都皈依他的信仰。", 7.0),
+        ("皮特在每一件小事里都看到神的手。", 6.0),
     ],
 }
 
@@ -96,6 +97,13 @@ def _load_agents_from_content(content_path: str) -> tuple[World, list[Agent]]:
                 plan=entry["plan"],
                 x=float(entry["x"]),
                 y=float(entry["y"]),
+                language=entry.get("language", "zh"),  # 旧 schema 缺该字段时按 zh 处理
+                max_energy=float(entry.get("max_energy", 100.0)),  # 个体差异体力上限（旧 schema 缺省 100）
+                home=entry.get("home", ""),  # 旧 schema 缺 home 时无家
+                profession=entry.get("profession", ""),  # 阶段 C：旧 schema 缺省无职业
+                workplace=entry.get("workplace", ""),
+                interests=list(entry.get("interests", [])),  # 阶段 D：旧 schema 缺省空列表
+                needs=Needs(energy=float(entry.get("max_energy", 100.0)) / 2.0, satiety=50.0, stress=50.0),
                 memory=mem,
             )
             world.add_entity(a.agent_id, a.x, a.y)
@@ -132,7 +140,15 @@ def build_demo_world(
         mem = MemoryStream()
         for desc, imp in SEED_MEMORIES.get(p["id"], []):
             mem.add(Memory(description=desc, created_tick=0, last_access_tick=0, importance=imp))
-        a = Agent(agent_id=p["id"], name=p["name"], identity=p["identity"], plan=p["plan"], x=x, y=y, memory=mem)
+        a = Agent(agent_id=p["id"], name=p["name"], identity=p["identity"], plan=p["plan"], x=x, y=y,
+                  language=p.get("language", "zh"),
+                  max_energy=float(p.get("max_energy", 100.0)),
+                  home=p.get("home", ""),
+                  profession=p.get("profession", ""),
+                  workplace=p.get("workplace", ""),
+                  interests=list(p.get("interests", [])),
+                  needs=Needs(energy=float(p.get("max_energy", 100.0)) / 2.0, satiety=50.0, stress=50.0),
+                  memory=mem)
         world.add_entity(a.agent_id, a.x, a.y)
         agents.append(a)
     return world, agents

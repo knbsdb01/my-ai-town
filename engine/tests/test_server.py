@@ -112,8 +112,9 @@ def test_agent_detail_endpoint(tmp_path):
         assert status == 200
         body = json.loads(raw.decode("utf-8"))
         assert body["id"] == "lucky"
-        assert body["name"] == "Lucky"
+        assert body["name"] == "拉奇"
         assert "identity" in body and "plan" in body
+        assert body["language"] == "zh"
         assert isinstance(body["x"], (int, float)) and isinstance(body["y"], (int, float))
         assert isinstance(body["recent_speech"], list)
         assert isinstance(body["memories"], list)
@@ -272,8 +273,9 @@ def test_player_speak_reaches_only_nearby_agents(tmp_path):
         runtime.submit_input("player", "p1", "speak", text="hello")
 
         # lucky(2,2) d=0、bob(5,6) d=5.0 在半径 6.0 内；stella(8,10) d=10 在半径外
-        assert "p1 said: 'hello'" in runtime.town.agents["lucky"].heard
-        assert "p1 said: 'hello'" in runtime.town.agents["bob"].heard
+        # F1：英文玩家发言带 "said in English" 语言标记
+        assert "p1 said in English: 'hello'" in runtime.town.agents["lucky"].heard
+        assert "p1 said in English: 'hello'" in runtime.town.agents["bob"].heard
         assert not any("p1 said" in h for h in runtime.town.agents["stella"].heard)
 
         types = [e["type"] for e in runtime.recent_events()]
@@ -286,8 +288,8 @@ def test_player_speak_without_position_broadcasts_to_all(tmp_path):
     runtime, server, thread, port, writer = _start(tmp_path, n_agents=2)
     try:
         runtime.submit_input("player", "p1", "speak", text="where am I?")
-        assert "p1 said: 'where am I?'" in runtime.town.agents["lucky"].heard
-        assert "p1 said: 'where am I?'" in runtime.town.agents["bob"].heard
+        assert "p1 said in English: 'where am I?'" in runtime.town.agents["lucky"].heard
+        assert "p1 said in English: 'where am I?'" in runtime.town.agents["bob"].heard
     finally:
         _stop(server, runtime, writer)
 
@@ -341,9 +343,9 @@ def test_player_speak_perceive_consumes_heard_in_radius(tmp_path):
         runtime.submit_input("player", "p1", "move", x=2.0, y=2.0)
         runtime.submit_input("player", "p1", "speak", text="hello")
 
-        # 半径内 lucky(2,2) d=0 → perceive 以 'I heard: <name> said: <text>' 消费
+        # 半径内 lucky(2,2) d=0 → perceive 以 'I heard: <name> said in English: <text>' 消费
         obs = runtime.town.agents["lucky"].perceive(runtime.world)
-        assert "I heard: p1 said: 'hello'" in obs
+        assert "I heard: p1 said in English: 'hello'" in obs
         # 听一次后清空，避免下 tick 重复消费
         assert runtime.town.agents["lucky"].heard == []
 

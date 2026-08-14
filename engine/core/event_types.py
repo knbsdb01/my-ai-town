@@ -29,6 +29,7 @@ class EventType:
     AGENT_DECIDE = "agent.decide"
     AGENT_ACT = "agent.act"
     AGENT_SPEAK = "agent.speak"
+    AGENT_SLEEP = "agent.sleep"  # payload={"sleeping": bool}：入睡 True / 醒来 False
 
     # llm
     LLM_REQUEST = "llm.request"

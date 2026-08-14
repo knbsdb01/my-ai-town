@@ -1,6 +1,48 @@
 import { useEffect, useState } from 'react'
 import { fetchAgent, fetchSummary } from '../api'
 import type { AgentDetail, LLMResponseEvent, MemoryEntry } from '../api'
+import { EditAgentDialog } from './EditAgentDialog'
+import { zh } from '../zh'
+
+const LANGUAGE_LABELS: Record<string, string> = {
+  zh: '中文',
+  en: '英文',
+}
+
+function languageLabel(lang: string | undefined): string {
+  return LANGUAGE_LABELS[lang ?? ''] ?? lang ?? '未知'
+}
+
+function needColor(value: number): string {
+  if (value >= 35) return '#7f9c4e' // 充足（绿）
+  if (value >= 20) return '#d9a03f' // 偏低（黄）
+  return '#b54b3a' // 危急（红）
+}
+
+function NeedBar({ label, value, max }: { label: string; value: number; max: number }) {
+  const pct = max > 0 ? Math.max(0, Math.min(100, (value / max) * 100)) : 0
+  return (
+    <div className="obs-row">
+      <span className="obs-label">{label}</span>
+      <span className="need-bar">
+        <span className="need-fill" style={{ width: pct + '%', background: needColor(value) }} />
+      </span>
+      <span className="need-value">
+        {value.toFixed(0)}/{max.toFixed(0)}
+      </span>
+    </div>
+  )
+}
+
+function homeLabel(home: string): string {
+  if (!home) return zh.needs.noHome
+  return home.startsWith('home_') ? zh.needs.hut + '（' + home + '）' : home
+}
+
+function workplaceLabel(workplace: string): string {
+  if (!workplace) return ''
+  return zh.workplaceNames[workplace] ?? workplace
+}
 
 interface ObservationPanelProps {
   selectedAgentId: string | null
@@ -29,6 +71,7 @@ function summarize(content: string | null): string {
 
 export function ObservationPanel({ selectedAgentId }: ObservationPanelProps) {
   const [detail, setDetail] = useState<AgentDetail | null>(null)
+  const [editing, setEditing] = useState(false)
   const [llmResponses, setLlmResponses] = useState<LLMResponseEvent[]>([])
   const [error, setError] = useState<string | null>(null)
 
@@ -36,6 +79,7 @@ export function ObservationPanel({ selectedAgentId }: ObservationPanelProps) {
     let cancelled = false
     if (!selectedAgentId) {
       setDetail(null)
+      setEditing(false)
       setError(null)
       setLlmResponses([])
       return
@@ -126,10 +170,44 @@ export function ObservationPanel({ selectedAgentId }: ObservationPanelProps) {
 
   return (
     <section className="observation-panel">
-      <h2>观察面板 · {detail.name}</h2>
+      <h2>
+        观察面板 · {detail.name}
+        <button className="obs-edit-btn" onClick={() => setEditing(true)}>
+          编辑
+        </button>
+      </h2>
       <div className="obs-body">
         <div className="obs-card">
           <div className="obs-identity">{detail.identity}</div>
+          <div className="obs-needs">
+            <div className="obs-needs-head">
+              <span>需求</span>
+              {detail.needs.sleeping && <span className="obs-sleeping">{zh.needs.sleeping}</span>}
+            </div>
+            <NeedBar label={zh.needs.energy} value={detail.needs.energy} max={detail.needs.max_energy} />
+            <NeedBar label={zh.needs.satiety} value={detail.needs.satiety} max={100} />
+            <NeedBar label={zh.needs.stress} value={detail.needs.stress} max={100} />
+            <div className="obs-row">
+              <span className="obs-label">{zh.needs.home}</span>
+              <span>{homeLabel(detail.needs.home)}</span>
+            </div>
+          </div>
+          <div className="obs-row">
+            <span className="obs-label">语言</span>
+            <span>{languageLabel(detail.language)}</span>
+          </div>
+          <div className="obs-row">
+            <span className="obs-label">职业</span>
+            <span>
+              {detail.profession
+                ? detail.profession + (detail.workplace ? ' · ' + workplaceLabel(detail.workplace) : '')
+                : '（无业）'}
+            </span>
+          </div>
+          <div className="obs-row">
+            <span className="obs-label">兴趣</span>
+            <span>{detail.interests.length > 0 ? detail.interests.join('、') : zh.editAgent.noInterests}</span>
+          </div>
           <div className="obs-row">
             <span className="obs-label">计划</span>
             <span>{detail.plan}</span>
@@ -215,7 +293,7 @@ export function ObservationPanel({ selectedAgentId }: ObservationPanelProps) {
             ) : (
               llmResponses.map((r, i) => (
                 <li key={r.tick + ':' + i} className="obs-llm">
-                  <span className="obs-llm-tokens">{r.total_tokens ?? 0} tok</span>
+                  <span className="obs-llm-tokens">{r.total_tokens ?? 0} {zh.observation.tokens}</span>
                   <span className="obs-desc">{summarize(r.content)}</span>
                 </li>
               ))
@@ -223,6 +301,17 @@ export function ObservationPanel({ selectedAgentId }: ObservationPanelProps) {
           </ul>
         </div>
       </div>
+
+      {editing && (
+        <EditAgentDialog
+          detail={detail}
+          onClose={() => setEditing(false)}
+          onSaved={(d) => {
+            setDetail(d)
+            setEditing(false)
+          }}
+        />
+      )}
     </section>
   )
 }
