@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "world": {
+    "width": 20,
+    "height": 20
+  },
+  "palette": {
+    "grass": "#7cae6a",
+    "grass_alt": "#74a561",
+    "road": "#d9c9a3",
+    "road_edge": "#c5b289",
+    "plaza": "#e8d9b2",
+    "plaza_edge": "#d3c296",
+    "water": "#7fb8d9",
+    "water_edge": "#5f9cc4"
+  },
+  "roads": [
+    { "rect": [9.0, 0.0, 2.0, 20.0], "kind": "main" },
+    { "rect": [0.0, 9.0, 20.0, 2.0], "kind": "main" }
+  ],
+  "plaza": { "center": [10.0, 10.0], "radius": 3.2 },
+  "ponds": [
+    { "center": [3.8, 8.4], "radius": 1.2 }
+  ],
+  "buildings": [
+    { "id": "cafe", "name": "咖啡馆", "rect": [0.6, 0.6, 3.6, 2.8], "roof": "#c24f45", "wall": "#f4e3c1", "sign": "☕" },
+    { "id": "library", "name": "图书馆", "rect": [5.2, 0.8, 3.2, 2.6], "roof": "#5b7db1", "wall": "#eed9b2", "sign": "📚" },
+    { "id": "home_01", "name": "小屋", "rect": [13.4, 0.8, 3.4, 2.6], "roof": "#b5651d", "wall": "#f2d8ae", "sign": null },
+    { "id": "home_02", "name": "小屋", "rect": [16.2, 5.6, 3.2, 2.6], "roof": "#8f6b3f", "wall": "#f2d8ae", "sign": null },
+    { "id": "workshop", "name": "工坊", "rect": [16.0, 12.4, 3.4, 2.8], "roof": "#7f9c4e", "wall": "#e4e2c3", "sign": "🔨" },
+    { "id": "clinic", "name": "诊所", "rect": [1.0, 15.6, 3.4, 2.8], "roof": "#cfe3ec", "wall": "#f6f1e4", "sign": "✚" },
+    { "id": "home_03", "name": "小屋", "rect": [6.0, 16.6, 3.2, 2.6], "roof": "#a0522d", "wall": "#f2d8ae", "sign": null },
+    { "id": "home_04", "name": "小屋", "rect": [13.0, 16.6, 3.4, 2.6], "roof": "#c49a3f", "wall": "#f2d8ae", "sign": null }
+  ],
+  "lamps": [
+    { "id": "lamp_plaza_nw", "pos": [7.4, 7.4] },
+    { "id": "lamp_plaza_ne", "pos": [12.6, 7.4] },
+    { "id": "lamp_plaza_sw", "pos": [7.4, 12.6] },
+    { "id": "lamp_plaza_se", "pos": [12.6, 12.6] },
+    { "id": "lamp_street_w", "pos": [3.5, 10.0] },
+    { "id": "lamp_street_e", "pos": [16.5, 10.0] }
+  ],
+  "decor": [
+    { "kind": "tree", "pos": [4.4, 3.8] },
+    { "kind": "tree", "pos": [7.6, 4.6] },
+    { "kind": "tree", "pos": [12.2, 4.2] },
+    { "kind": "tree", "pos": [14.8, 3.4] },
+    { "kind": "tree", "pos": [3.2, 12.8] },
+    { "kind": "tree", "pos": [7.8, 14.4] },
+    { "kind": "tree", "pos": [14.8, 8.2] },
+    { "kind": "flower", "pos": [7.2, 2.4] },
+    { "kind": "flower", "pos": [3.2, 11.2] },
+    { "kind": "flower", "pos": [17.6, 4.4] },
+    { "kind": "flower", "pos": [9.6, 17.4] },
+    { "kind": "flower", "pos": [15.0, 15.4] },
+    { "kind": "well", "pos": [8.0, 13.2] },
+    { "kind": "bench", "pos": [12.0, 8.0] },
+    { "kind": "bench", "pos": [8.0, 12.0] }
+  ]
+}
