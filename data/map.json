@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "world": {
-    "width": 20,
-    "height": 20
+    "width": 40,
+    "height": 40
   },
   "palette": {
     "grass": "#7cae6a",
@@ -15,55 +15,898 @@
     "water_edge": "#5f9cc4"
   },
   "roads": [
-    { "rect": [9.0, 0.0, 2.0, 20.0], "kind": "main" },
-    { "rect": [0.0, 9.0, 20.0, 2.0], "kind": "main" }
+    {
+      "rect": [
+        19,
+        0,
+        2,
+        40
+      ],
+      "kind": "main"
+    },
+    {
+      "rect": [
+        0,
+        19,
+        40,
+        2
+      ],
+      "kind": "main"
+    },
+    {
+      "rect": [
+        9,
+        0,
+        2,
+        40
+      ],
+      "kind": "side"
+    },
+    {
+      "rect": [
+        29,
+        0,
+        2,
+        40
+      ],
+      "kind": "side"
+    },
+    {
+      "rect": [
+        0,
+        9,
+        40,
+        2
+      ],
+      "kind": "side"
+    },
+    {
+      "rect": [
+        0,
+        29,
+        40,
+        2
+      ],
+      "kind": "side"
+    }
   ],
-  "plaza": { "rect": [8.0, 8.0, 4.0, 4.0] },
+  "plaza": {
+    "rect": [
+      18,
+      18,
+      4,
+      4
+    ]
+  },
   "farms": [
-    { "rect": [10.0, 2.0, 5.0, 4.0] }
+    {
+      "rect": [
+        22,
+        4.6,
+        6.6,
+        4
+      ]
+    },
+    {
+      "rect": [
+        21.6,
+        21.6,
+        6.8,
+        4
+      ]
+    },
+    {
+      "rect": [
+        15.6,
+        22,
+        3.4,
+        6.6
+      ]
+    },
+    {
+      "rect": [
+        31.8,
+        15.6,
+        7.4,
+        3
+      ]
+    },
+    {
+      "rect": [
+        6.4,
+        31.8,
+        2.4,
+        4
+      ]
+    }
   ],
   "ponds": [
-    { "center": [3.8, 8.4], "radius": 1.2 }
+    {
+      "center": [
+        4.2,
+        5.6
+      ],
+      "radius": 1.3
+    },
+    {
+      "center": [
+        7.2,
+        16.8
+      ],
+      "radius": 1.2
+    },
+    {
+      "center": [
+        34.6,
+        24.6
+      ],
+      "radius": 1.7
+    },
+    {
+      "center": [
+        26.6,
+        36.4
+      ],
+      "radius": 2
+    },
+    {
+      "center": [
+        33.6,
+        36.8
+      ],
+      "radius": 1.4
+    }
   ],
   "buildings": [
-    { "id": "cafe", "name": "咖啡馆", "rect": [0.6, 0.6, 3.6, 2.8], "roof": "#c24f45", "wall": "#f4e3c1", "sign": "☕", "style": "shop", "door": "s" },
-    { "id": "library", "name": "图书馆", "rect": [5.2, 0.8, 3.2, 2.6], "roof": "#5b7db1", "wall": "#eed9b2", "sign": "📚", "style": "flat", "door": "s" },
-    { "id": "home_01", "name": "拉奇的小屋", "rect": [13.4, 0.8, 3.4, 2.6], "roof": "#b5651d", "wall": "#f2d8ae", "sign": null, "style": "gable", "door": "s", "chimney": true, "balcony": true },
-    { "id": "home_02", "name": "鲍勃的小屋", "rect": [16.2, 5.6, 3.2, 2.6], "roof": "#8f6b3f", "wall": "#f2d8ae", "sign": null, "style": "gable", "door": "s", "chimney": false, "balcony": false },
-    { "id": "home_05", "name": "皮特的小屋", "rect": [16.8, 1.2, 3.0, 2.4], "roof": "#c49a3f", "wall": "#f2d8ae", "sign": null, "style": "gable", "door": "s", "chimney": true, "balcony": false },
-    { "id": "workshop", "name": "工坊", "rect": [16.0, 12.4, 3.4, 2.8], "roof": "#7f9c4e", "wall": "#e4e2c3", "sign": "🔨", "style": "flat", "door": "n" },
-    { "id": "clinic", "name": "诊所", "rect": [1.0, 15.6, 3.4, 2.8], "roof": "#cfe3ec", "wall": "#f6f1e4", "sign": "✚", "style": "shop", "door": "n" },
-    { "id": "home_03", "name": "斯特拉的小屋", "rect": [6.0, 16.6, 3.2, 2.6], "roof": "#a0522d", "wall": "#f2d8ae", "sign": null, "style": "gable", "door": "n", "chimney": false, "balcony": false },
-    { "id": "home_04", "name": "爱丽丝的小屋", "rect": [13.0, 16.6, 3.4, 2.6], "roof": "#c49a3f", "wall": "#f2d8ae", "sign": null, "style": "gable", "door": "n", "chimney": true, "balcony": true }
+    {
+      "id": "cafe",
+      "name": "咖啡馆",
+      "rect": [
+        0.8,
+        0.8,
+        3.6,
+        2.8
+      ],
+      "roof": "#c24f45",
+      "wall": "#f4e3c1",
+      "sign": "☕",
+      "style": "shop",
+      "door": "s"
+    },
+    {
+      "id": "library",
+      "name": "图书馆",
+      "rect": [
+        5.2,
+        0.8,
+        3.2,
+        2.6
+      ],
+      "roof": "#5b7db1",
+      "wall": "#eed9b2",
+      "sign": "📚",
+      "style": "flat",
+      "door": "s"
+    },
+    {
+      "id": "home_01",
+      "name": "拉奇的小屋",
+      "rect": [
+        11.6,
+        0.8,
+        3.4,
+        2.6
+      ],
+      "roof": "#b5651d",
+      "wall": "#f2d8ae",
+      "sign": null,
+      "style": "gable",
+      "door": "s",
+      "chimney": true,
+      "balcony": true
+    },
+    {
+      "id": "home_05",
+      "name": "皮特的小屋",
+      "rect": [
+        15.8,
+        0.8,
+        3,
+        2.4
+      ],
+      "roof": "#c49a3f",
+      "wall": "#f2d8ae",
+      "sign": null,
+      "style": "gable",
+      "door": "s",
+      "chimney": true,
+      "balcony": false
+    },
+    {
+      "id": "shop",
+      "name": "杂货店",
+      "rect": [
+        21.6,
+        0.8,
+        4,
+        3
+      ],
+      "roof": "#7a5c3e",
+      "wall": "#f4e3c1",
+      "sign": "🛒",
+      "style": "shop",
+      "door": "s"
+    },
+    {
+      "id": "bakery",
+      "name": "面包房",
+      "rect": [
+        25.9,
+        0.8,
+        3,
+        2.6
+      ],
+      "roof": "#b5651d",
+      "wall": "#f2d8ae",
+      "sign": "🍞",
+      "style": "flat",
+      "door": "s"
+    },
+    {
+      "id": "greenhouse",
+      "name": "温室花房",
+      "rect": [
+        32,
+        0.8,
+        4,
+        3
+      ],
+      "roof": "#7f9c4e",
+      "wall": "#e4e2c3",
+      "sign": "🌿",
+      "style": "flat",
+      "door": "s"
+    },
+    {
+      "id": "tailor",
+      "name": "裁缝铺",
+      "rect": [
+        36.6,
+        0.8,
+        3,
+        2.6
+      ],
+      "roof": "#a0522d",
+      "wall": "#f2d8ae",
+      "sign": "✂️",
+      "style": "shop",
+      "door": "s"
+    },
+    {
+      "id": "clinic",
+      "name": "诊所",
+      "rect": [
+        0.8,
+        11.8,
+        3.4,
+        2.8
+      ],
+      "roof": "#cfe3ec",
+      "wall": "#f6f1e4",
+      "sign": "✚",
+      "style": "shop",
+      "door": "n"
+    },
+    {
+      "id": "home_02",
+      "name": "鲍勃的小屋",
+      "rect": [
+        5,
+        11.8,
+        3.2,
+        2.6
+      ],
+      "roof": "#8f6b3f",
+      "wall": "#f2d8ae",
+      "sign": null,
+      "style": "gable",
+      "door": "n",
+      "chimney": false,
+      "balcony": false
+    },
+    {
+      "id": "townhall",
+      "name": "市政厅",
+      "rect": [
+        12.6,
+        11.4,
+        4.6,
+        3.4
+      ],
+      "roof": "#5b7db1",
+      "wall": "#f6f1e4",
+      "sign": "🏛",
+      "style": "shop",
+      "door": "n"
+    },
+    {
+      "id": "home_06",
+      "name": "海伦的小屋",
+      "rect": [
+        21.6,
+        11.8,
+        3.2,
+        2.6
+      ],
+      "roof": "#c96a4a",
+      "wall": "#f2d8ae",
+      "sign": null,
+      "style": "gable",
+      "door": "n",
+      "chimney": false,
+      "balcony": false
+    },
+    {
+      "id": "home_07",
+      "name": "山德的小屋",
+      "rect": [
+        25.4,
+        11.8,
+        3.2,
+        2.6
+      ],
+      "roof": "#a5713f",
+      "wall": "#f2d8ae",
+      "sign": null,
+      "style": "gable",
+      "door": "n",
+      "chimney": true,
+      "balcony": false
+    },
+    {
+      "id": "inn",
+      "name": "旅店",
+      "rect": [
+        31.6,
+        11.4,
+        4.2,
+        3.4
+      ],
+      "roof": "#743f39",
+      "wall": "#f2d8ae",
+      "sign": "🏨",
+      "style": "shop",
+      "door": "n"
+    },
+    {
+      "id": "home_03",
+      "name": "斯特拉的小屋",
+      "rect": [
+        0.8,
+        21.8,
+        3.2,
+        2.6
+      ],
+      "roof": "#a0522d",
+      "wall": "#f2d8ae",
+      "sign": null,
+      "style": "gable",
+      "door": "n",
+      "chimney": false,
+      "balcony": false
+    },
+    {
+      "id": "workshop",
+      "name": "工坊",
+      "rect": [
+        5,
+        21.8,
+        3.4,
+        2.8
+      ],
+      "roof": "#7f9c4e",
+      "wall": "#e4e2c3",
+      "sign": "🔨",
+      "style": "flat",
+      "door": "n"
+    },
+    {
+      "id": "home_04",
+      "name": "爱丽丝的小屋",
+      "rect": [
+        11.6,
+        21.8,
+        3.4,
+        2.6
+      ],
+      "roof": "#c49a3f",
+      "wall": "#f2d8ae",
+      "sign": null,
+      "style": "gable",
+      "door": "n",
+      "chimney": true,
+      "balcony": true
+    },
+    {
+      "id": "barn",
+      "name": "谷仓",
+      "rect": [
+        25.6,
+        26,
+        3.2,
+        3
+      ],
+      "roof": "#8f3b2f",
+      "wall": "#d9b98a",
+      "sign": "🌾",
+      "style": "gable",
+      "door": "s"
+    },
+    {
+      "id": "home_08",
+      "name": "秋日老宅",
+      "rect": [
+        2,
+        31.8,
+        4,
+        3.4
+      ],
+      "roof": "#6b4a2f",
+      "wall": "#f2d8ae",
+      "sign": null,
+      "style": "gable",
+      "door": "n",
+      "chimney": true,
+      "balcony": true
+    },
+    {
+      "id": "fisher",
+      "name": "渔夫小屋",
+      "rect": [
+        21.6,
+        31.8,
+        3.2,
+        2.4
+      ],
+      "roof": "#5b7db1",
+      "wall": "#f2d8ae",
+      "sign": "🎣",
+      "style": "gable",
+      "door": "n"
+    },
+    {
+      "id": "ranger",
+      "name": "护林员小屋",
+      "rect": [
+        36,
+        31.8,
+        3.2,
+        2.6
+      ],
+      "roof": "#4e6b42",
+      "wall": "#f2d8ae",
+      "sign": null,
+      "style": "gable",
+      "door": "n",
+      "chimney": true,
+      "balcony": false
+    }
   ],
   "lamps": [
-    { "id": "lamp_plaza_nw", "pos": [7.4, 7.4] },
-    { "id": "lamp_plaza_ne", "pos": [12.6, 7.4] },
-    { "id": "lamp_plaza_sw", "pos": [7.4, 12.6] },
-    { "id": "lamp_plaza_se", "pos": [12.6, 12.6] },
-    { "id": "lamp_street_w", "pos": [3.5, 10.0] },
-    { "id": "lamp_street_e", "pos": [16.5, 10.0] }
+    {
+      "id": "lamp_plaza_nw",
+      "pos": [
+        18.5,
+        18.5
+      ]
+    },
+    {
+      "id": "lamp_plaza_ne",
+      "pos": [
+        21.5,
+        18.5
+      ]
+    },
+    {
+      "id": "lamp_plaza_sw",
+      "pos": [
+        18.5,
+        21.5
+      ]
+    },
+    {
+      "id": "lamp_plaza_se",
+      "pos": [
+        21.5,
+        21.5
+      ]
+    },
+    {
+      "id": "lamp_main_w_01",
+      "pos": [
+        5,
+        18.5
+      ]
+    },
+    {
+      "id": "lamp_main_w_02",
+      "pos": [
+        15,
+        18.5
+      ]
+    },
+    {
+      "id": "lamp_main_e_01",
+      "pos": [
+        25,
+        18.5
+      ]
+    },
+    {
+      "id": "lamp_main_e_02",
+      "pos": [
+        35,
+        18.5
+      ]
+    },
+    {
+      "id": "lamp_main_s_01",
+      "pos": [
+        10,
+        21.5
+      ]
+    },
+    {
+      "id": "lamp_main_s_02",
+      "pos": [
+        30,
+        21.5
+      ]
+    },
+    {
+      "id": "lamp_main_n",
+      "pos": [
+        18.5,
+        5
+      ]
+    },
+    {
+      "id": "lamp_main_s",
+      "pos": [
+        21.5,
+        35
+      ]
+    },
+    {
+      "id": "lamp_west_01",
+      "pos": [
+        8.5,
+        15
+      ]
+    },
+    {
+      "id": "lamp_west_02",
+      "pos": [
+        8.5,
+        25
+      ]
+    },
+    {
+      "id": "lamp_east_01",
+      "pos": [
+        30.5,
+        15
+      ]
+    },
+    {
+      "id": "lamp_east_02",
+      "pos": [
+        30.5,
+        25
+      ]
+    }
   ],
   "decor": [
-    { "kind": "tree", "pos": [4.4, 3.8] },
-    { "kind": "tree", "pos": [7.6, 4.6] },
-    { "kind": "tree", "pos": [12.2, 4.2] },
-    { "kind": "tree", "pos": [14.8, 3.4] },
-    { "kind": "tree", "pos": [3.2, 12.8] },
-    { "kind": "tree", "pos": [7.8, 14.4] },
-    { "kind": "tree", "pos": [14.8, 8.2] },
-    { "kind": "flower", "pos": [7.2, 2.4] },
-    { "kind": "flower", "pos": [3.2, 11.2] },
-    { "kind": "flower", "pos": [17.6, 4.4] },
-    { "kind": "flower", "pos": [9.6, 17.4] },
-    { "kind": "flower", "pos": [15.0, 15.4] },
-    { "kind": "flower", "pos": [5.4, 12.4] },
-    { "kind": "flower", "pos": [0.7, 14.6] },
-    { "kind": "flower", "pos": [4.6, 15.9] },
-    { "kind": "well", "pos": [8.0, 13.2] },
-    { "kind": "fountain", "pos": [10.0, 10.0] },
-    { "kind": "bench", "pos": [11.9, 8.0] },
-    { "kind": "bench", "pos": [8.0, 11.9] },
-    { "kind": "bench", "pos": [11.9, 11.9] }
+    {
+      "kind": "tree",
+      "pos": [
+        12,
+        32.5
+      ]
+    },
+    {
+      "kind": "tree",
+      "pos": [
+        14,
+        32.2
+      ]
+    },
+    {
+      "kind": "tree",
+      "pos": [
+        16,
+        32.5
+      ]
+    },
+    {
+      "kind": "tree",
+      "pos": [
+        13,
+        34.6
+      ]
+    },
+    {
+      "kind": "tree",
+      "pos": [
+        15,
+        35.2
+      ]
+    },
+    {
+      "kind": "tree",
+      "pos": [
+        12.4,
+        37
+      ]
+    },
+    {
+      "kind": "tree",
+      "pos": [
+        16.6,
+        37.4
+      ]
+    },
+    {
+      "kind": "tree",
+      "pos": [
+        14.6,
+        38.6
+      ]
+    },
+    {
+      "kind": "tree",
+      "pos": [
+        7.2,
+        6
+      ]
+    },
+    {
+      "kind": "tree",
+      "pos": [
+        18.6,
+        4.6
+      ]
+    },
+    {
+      "kind": "tree",
+      "pos": [
+        1.6,
+        17.4
+      ]
+    },
+    {
+      "kind": "tree",
+      "pos": [
+        8.6,
+        16.6
+      ]
+    },
+    {
+      "kind": "tree",
+      "pos": [
+        13.4,
+        16.6
+      ]
+    },
+    {
+      "kind": "tree",
+      "pos": [
+        16.4,
+        17.6
+      ]
+    },
+    {
+      "kind": "tree",
+      "pos": [
+        22.6,
+        16.8
+      ]
+    },
+    {
+      "kind": "tree",
+      "pos": [
+        26.4,
+        17.2
+      ]
+    },
+    {
+      "kind": "tree",
+      "pos": [
+        31.8,
+        33.4
+      ]
+    },
+    {
+      "kind": "tree",
+      "pos": [
+        33.4,
+        32.2
+      ]
+    },
+    {
+      "kind": "tree",
+      "pos": [
+        38.8,
+        36.4
+      ]
+    },
+    {
+      "kind": "tree",
+      "pos": [
+        36.9,
+        38.6
+      ]
+    },
+    {
+      "kind": "tree",
+      "pos": [
+        38.4,
+        38.8
+      ]
+    },
+    {
+      "kind": "flower",
+      "pos": [
+        4.6,
+        2.2
+      ]
+    },
+    {
+      "kind": "flower",
+      "pos": [
+        8.2,
+        5.8
+      ]
+    },
+    {
+      "kind": "flower",
+      "pos": [
+        18.4,
+        6.8
+      ]
+    },
+    {
+      "kind": "flower",
+      "pos": [
+        24,
+        4.2
+      ]
+    },
+    {
+      "kind": "flower",
+      "pos": [
+        31.6,
+        6.2
+      ]
+    },
+    {
+      "kind": "flower",
+      "pos": [
+        38.6,
+        4.6
+      ]
+    },
+    {
+      "kind": "flower",
+      "pos": [
+        5.6,
+        15.4
+      ]
+    },
+    {
+      "kind": "flower",
+      "pos": [
+        13,
+        16.8
+      ]
+    },
+    {
+      "kind": "flower",
+      "pos": [
+        16.2,
+        17.2
+      ]
+    },
+    {
+      "kind": "flower",
+      "pos": [
+        12.4,
+        25.6
+      ]
+    },
+    {
+      "kind": "flower",
+      "pos": [
+        4.4,
+        25.6
+      ]
+    },
+    {
+      "kind": "flower",
+      "pos": [
+        7.6,
+        26.8
+      ]
+    },
+    {
+      "kind": "flower",
+      "pos": [
+        25.2,
+        33.4
+      ]
+    },
+    {
+      "kind": "flower",
+      "pos": [
+        6.2,
+        37.2
+      ]
+    },
+    {
+      "kind": "well",
+      "pos": [
+        17.6,
+        17.6
+      ]
+    },
+    {
+      "kind": "well",
+      "pos": [
+        7.4,
+        37.6
+      ]
+    },
+    {
+      "kind": "fountain",
+      "pos": [
+        20,
+        20
+      ]
+    },
+    {
+      "kind": "fountain",
+      "pos": [
+        14.8,
+        16.9
+      ]
+    },
+    {
+      "kind": "bench",
+      "pos": [
+        18.8,
+        19.5
+      ]
+    },
+    {
+      "kind": "bench",
+      "pos": [
+        21.2,
+        20.6
+      ]
+    },
+    {
+      "kind": "bench",
+      "pos": [
+        15.8,
+        18.5
+      ]
+    },
+    {
+      "kind": "bench",
+      "pos": [
+        24.2,
+        35.4
+      ]
+    }
   ]
 }

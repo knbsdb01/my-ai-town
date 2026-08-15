@@ -1,36 +1,59 @@
-/* AI 小镇 · 星露谷风暖木 UI 主题（配色参考 Stardew Valley Color Palette，素材为 LPC 开放授权） */
+/* ============================================================
+   AI 小镇 · 星露谷游戏风 UI 基底（抄 a16z-infra/ai-town，MIT）
+   9-slice border-image 素材：/assets/ui/*.svg（Mounir Tohami 像素 GUI）
+   ============================================================ */
+
+/* ---------- 像素字体 ---------- */
+
+/* Upheaval Pro：展示标题 / 数字（仅拉丁字形，中文自动回退黑体栈） */
 @font-face {
-  font-family: 'Press Start 2P';
-  src: url('/assets/PressStart2P.ttf') format('truetype');
+  font-family: 'Upheaval Pro';
+  src: url('/assets/upheaval_pro.ttf') format('truetype');
   font-display: swap;
 }
 
+/* VCR OSD Mono：等宽数字 / tick / 坐标 */
 @font-face {
-  font-family: 'Silkscreen';
-  src: url('/assets/Silkscreen-Regular.ttf') format('truetype');
+  font-family: 'VCR OSD Mono';
+  src: url('/assets/vcr_osd_mono.ttf') format('truetype');
   font-display: swap;
 }
+
+/* ---------- 色板（ai-town tailwind.config.js 暖棕 + 板岩蓝） ---------- */
 
 :root {
   color-scheme: dark;
-  --bg: #241a10;
-  --bg-soft: #2d2014;
-  --panel: rgba(58, 38, 22, 0.94);
-  --panel-2: rgba(74, 50, 30, 0.92);
-  --panel-3: rgba(90, 62, 38, 0.88);
-  --border: rgba(216, 166, 78, 0.35);
-  --border-strong: rgba(216, 166, 78, 0.68);
-  --text: #f3e5c4;
-  --muted: #b89a6e;
-  --accent: #e3a94d;
-  --accent-soft: rgba(227, 169, 77, 0.14);
+
+  /* brown —— 羊皮纸暖棕系 */
+  --brown-100: #ffffff;
+  --brown-200: #ead4aa;
+  --brown-300: #e4a672;
+  --brown-500: #b86f50;
+  --brown-700: #743f39;
+  --brown-800: #3f2832;
+  --brown-900: #181425;
+
+  /* clay —— 板岩蓝系（按钮面 / 次级底色） */
+  --clay-100: #c0cbdc;
+  --clay-300: #8b9bb4;
+  --clay-500: #5a6988;
+  --clay-700: #3a4466;
+  --clay-900: #181425;
+
+  /* 语义别名 */
+  --bg: var(--brown-900);
+  --text: var(--brown-100);
+  --muted: var(--clay-100);
+  --accent: var(--brown-300);
   --green: #8ab34f;
-  --blue: #7fb0d6;
   --danger: #d95f43;
-  --danger-bg: rgba(217, 95, 67, 0.16);
-  --pixel: 'Press Start 2P', 'Silkscreen', monospace;
-  --mono: 'Silkscreen', 'Consolas', monospace;
-  font-family:
+  --gold: #f5c56b;
+
+  /* 字体栈：display 标题（Upheaval Pro 仅拉丁，中文回退黑体栈）；
+     mono 等宽（VCR OSD Mono）；ui 中文正文黑体栈 */
+  --font-display: 'Upheaval Pro', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  --font-mono: 'VCR OSD Mono', 'Consolas', monospace;
+  --font-ui:
     system-ui,
     'Segoe UI',
     'PingFang SC',
@@ -38,9 +61,13 @@
     'Helvetica Neue',
     Arial,
     sans-serif;
+
+  font-family: var(--font-ui);
   font-size: 14px;
   line-height: 1.5;
 }
+
+/* ---------- 基础 ---------- */
 
 * {
   box-sizing: border-box;
@@ -54,9 +81,7 @@ body,
 }
 
 body {
-  background:
-    radial-gradient(1200px 600px at 50% -10%, rgba(227, 169, 77, 0.08), transparent 60%),
-    var(--bg);
+  background: var(--brown-900);
   color: var(--text);
 }
 
@@ -84,24 +109,165 @@ textarea {
   font: inherit;
 }
 
+/* ---------- 滚动条（深底透明槽 + 暖棕滑块） ---------- */
+
 ::-webkit-scrollbar {
   width: 10px;
   height: 10px;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(216, 166, 78, 0.4);
+  background: var(--brown-500);
+  border: 2px solid var(--brown-900);
   border-radius: 6px;
-  border: 2px solid transparent;
-  background-clip: content-box;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(216, 166, 78, 0.6);
-  border: 2px solid transparent;
-  background-clip: content-box;
+  background: var(--brown-300);
 }
 
 ::-webkit-scrollbar-track {
   background: transparent;
+}
+
+/* ============================================================
+   9-slice 边框工具类（border-image 写法同 ai-town src/index.css，
+   素材路径 /assets/ui/；frame.svg 顶边是深色窗框条，box/desc 内瓤
+   是棕色，chats 内瓤是羊皮纸——中宫不 fill，由 background 补色）
+   ============================================================ */
+
+/* 窗口大框：顶边窗框条 + 暖棕描边，内瓤深棕 */
+.game-frame {
+  border-style: solid;
+  border-color: transparent;
+  border-width: 36px;
+  border-image-source: url('/assets/ui/frame.svg');
+  border-image-repeat: stretch;
+  border-image-slice: 25%;
+  background: var(--brown-900);
+  image-rendering: pixelated;
+}
+
+/* 面板小框：深描边 + 棕底 */
+.box {
+  border-style: solid;
+  border-color: transparent;
+  border-width: 12px;
+  border-image-source: url('/assets/ui/box.svg');
+  border-image-repeat: stretch;
+  border-image-slice: 12.5%;
+  background: var(--brown-700);
+  image-rendering: pixelated;
+}
+
+/* 聊天区外框：羊皮纸内瓤（配内层 .chat-body 的黑字） */
+.chats {
+  border-style: solid;
+  border-color: transparent;
+  border-width: 24px;
+  border-image-source: url('/assets/ui/chats.svg');
+  border-image-repeat: stretch;
+  border-image-slice: 40%;
+  background: var(--brown-200);
+  color: #000;
+  image-rendering: pixelated;
+}
+
+/* 聊天气泡：左发（NPC）左尾；右发（我）右尾加 .bubble-mine。
+   气泡内瓤白底由子级 <p> 负边距补满，文本超长在 p 内折行（根治会话溢出气泡）。 */
+.bubble {
+  border-style: solid;
+  border-color: transparent;
+  border-width: 30px;
+  border-image-source: url('/assets/ui/bubble-left.svg');
+  border-image-repeat: stretch;
+  border-image-slice: 20%;
+  max-width: 100%;
+  min-width: 0;
+  image-rendering: pixelated;
+}
+
+.bubble-mine {
+  border-image-source: url('/assets/ui/bubble-right.svg');
+}
+
+/* ai-town：-mx-3 -my-1 把白底贴进气球内瓤 */
+.bubble > p {
+  margin: -4px -12px;
+  padding: 2px 3px;
+  background: var(--brown-100);
+  color: #000;
+  overflow-wrap: break-word;
+  word-wrap: break-word;
+  word-break: break-word;
+  white-space: pre-wrap;
+  min-width: 0;
+}
+
+/* 描述牌 / 弹窗：棕边描牌 + 深棕底 */
+.desc {
+  border-style: solid;
+  border-color: transparent;
+  border-width: 56px;
+  border-image-source: url('/assets/ui/desc.svg');
+  border-image-repeat: stretch;
+  border-image-slice: 28%;
+  background: var(--brown-700);
+  image-rendering: pixelated;
+}
+
+/* 木牌按钮：板岩蓝面 + 深描边；按下换 button_pressed 下沉感 */
+.button {
+  border-style: solid;
+  border-color: transparent;
+  border-width: 1em;
+  border-image-source: url('/assets/ui/button.svg');
+  border-image-repeat: stretch;
+  border-image-slice: 25%;
+  background: var(--clay-700);
+  color: var(--brown-100);
+  cursor: pointer;
+  text-shadow: 0 0.1em 0 rgba(0, 0, 0, 0.5);
+  image-rendering: pixelated;
+  -webkit-appearance: none;
+  appearance: none;
+  border-radius: 0;
+  padding: 0;
+}
+
+.button > span {
+  display: inline-block;
+  transform: translateY(-15%);
+}
+
+.button:hover {
+  filter: brightness(1.12);
+}
+
+.button:active {
+  border-image-source: url('/assets/ui/button_pressed.svg');
+}
+
+.button:active > span {
+  transform: none;
+}
+
+.button:disabled {
+  filter: grayscale(0.55) brightness(0.7);
+  cursor: not-allowed;
+}
+
+/* contentEditable 输入框的空占位 */
+p[contenteditable='true']:empty::before {
+  content: attr(data-placeholder);
+  color: #7a6a58;
+}
+
+/* 游戏标题：暖金渐变文字 + 深红投影 */
+.game-title {
+  background: linear-gradient(to bottom, #fec742, #dd7c42);
+  background-clip: text;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 0.08em 0 #6e2146);
 }

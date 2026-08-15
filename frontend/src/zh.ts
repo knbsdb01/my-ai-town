@@ -19,15 +19,29 @@ export const zh = {
   injection: {
     commandLabels: {
       set_clock: '设置时钟',
+      seek: '跳转时间',
+      set_speed: '调整流速',
       set_world_state: '设置世界状态',
       direct_agent: '指令居民',
       set_agent_memory: '设置记忆',
+      inject_event: '注入事件',
       spawn_agent: '生成居民',
       remove_agent: '移除居民',
       set_llm_override: '覆盖模型',
       submit_report: '提交报告',
     } as Record<string, string>,
     idemPlaceholder: '留空即可（幂等键）',
+  },
+  agentStatus: {
+    sleeping: '😴 睡觉',
+    eating: '🍚 吃饭',
+    working: '💼 工作',
+    idle: '🚶 活动',
+  },
+  miniNeeds: {
+    energy: '体',
+    satiety: '饱',
+    stress: '压',
   },
   api: {
     getFailed: '获取',
@@ -43,6 +57,9 @@ export const zh = {
     end: '💬 结束聊天',
     endChat: '结束聊天',
     chattingWith: '正在与 {name} 定向聊天（发言只对 TA 说）…',
+    you: '你',
+    joined: '{name} 加入了对话。',
+    left: '{name} 离开了对话。',
   },
   relations: {
     title: '关系',

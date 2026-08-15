@@ -26,6 +26,7 @@ from .conversation import (
     player_entity_id,
 )
 from .loop import _context, _perceive_retrieve
+from .emotions import emotion_label, Emotions, EmotionShock
 from .needs import apply_passive_decay, body_state_text
 from .persona import build_persona_prompt
 from .relations import (
@@ -384,8 +385,16 @@ def build_action_prompt(agent: Agent, obs: list[str], memories,
                         tick: int = 0) -> str:
     # F1 二次修复：本 tick 玩家说英文 → 行为指令区整段切换为英文版（强指令 + 示例）。
     player_english = _player_spoke_english(agent, obs)
-    lines = [build_persona_prompt(agent), "身体：" + body_state_text(agent.needs),
+    # 情绪状态注入 prompt（L0 PAD 三元组 + 七情标签）
+    emo = agent.emotions
+    emotion_text = f"情绪：valence {emo.valence:+.2f} / arousal {emo.arousal:+.2f} / dominance {emo.dominance:+.2f}（{emotion_label(emo.valence, emo.arousal, emo.dominance)}）"
+    lines = [build_persona_prompt(agent), "身体：" + body_state_text(agent.needs), emotion_text,
              f"Your current goal: {agent.plan}"]
+    # 六欲/马斯洛：tier 3-5（归属/尊重/自我实现）动机注入（L3，LLM 决定高层行动）
+    from .needs import motivation_text
+    _motivation = motivation_text(agent.needs)
+    if _motivation:
+        lines.append("内心驱动：" + _motivation + "。")
     # 阶段 C：职业行（有 profession 时，persona 后注入）
     if agent.profession:
         lines.append(f"你的职业是{agent.profession}，工作地点是{_place_name(places, agent.workplace)}。")
@@ -1205,6 +1214,12 @@ def world_tick_interactive(
                 speaker.addressed_waiting[a.agent_id] = clock.tick
                 if contains_rude_word(text):
                     bump_affinity(a, speaker.agent_id, -8.0, clock.tick)
+                    # 情绪冲击：被辱骂 → valence 急剧下降，arousal 飙升（L0 确定性）
+                    a.apply_shocks([EmotionShock(
+                        delta_v=-0.5, delta_a=0.5, delta_d=0.0,
+                        label=emotion_label(-0.5, 0.5, 0.0),
+                        source=f"insult-by-{speaker.agent_id}",
+                    )], clock.tick, bus)
             elif d <= speak_radius:
                 whom = f" to {tname}" if tname else ""
                 a.heard.append(f"I overheard {speaker.name} said{whom}: '{text}'")

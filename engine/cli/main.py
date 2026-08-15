@@ -73,7 +73,7 @@ def cmd_simulate(args: argparse.Namespace) -> int:
     from engine.agents.demo import build_demo_world
     from engine.agents.loop import world_tick, world_tick_concurrent
     from engine.llm.budget import TokenBudget
-    from engine.llm.client import MockLLMClient, OpenAICompatibleClient
+    from engine.llm.client import MockLLMClient
     from engine.llm.config import LLMConfig, load_dotenv
     from engine.llm.logged import LoggedLLMClient
 
@@ -85,8 +85,9 @@ def cmd_simulate(args: argparse.Namespace) -> int:
 
     model = "mock"
     if args.real_llm:
-        raw = OpenAICompatibleClient(LLMConfig.from_env())
-        model = LLMConfig.from_env().model
+        cfg = LLMConfig.from_env()
+        raw = _build_llm_client(cfg, bus)
+        model = cfg.model
     else:
         raw = MockLLMClient(reply="walk around the town")
     llm = LoggedLLMClient(raw, bus, model=model)
@@ -119,7 +120,7 @@ def cmd_demo(args: argparse.Namespace) -> int:
     from engine.commands.commands import CommandHandler
     from engine.core.snapshot import Snapshot, compact_events, save_snapshot
     from engine.llm.budget import TokenBudget
-    from engine.llm.client import MockLLMClient, OpenAICompatibleClient
+    from engine.llm.client import MockLLMClient
     from engine.llm.config import LLMConfig, load_dotenv
     from engine.llm.logged import LoggedLLMClient
     from engine.town import Town
@@ -135,8 +136,9 @@ def cmd_demo(args: argparse.Namespace) -> int:
     cmds = CommandHandler(town, bus)
 
     if args.real_llm:
-        raw = OpenAICompatibleClient(LLMConfig.from_env())
-        model = LLMConfig.from_env().model
+        cfg = LLMConfig.from_env()
+        raw = _build_llm_client(cfg, bus)
+        model = cfg.model
     else:
         raw = MockLLMClient(reply="walk around the town")
         model = "mock"
@@ -231,7 +233,7 @@ def cmd_run3(args: argparse.Namespace) -> int:
     from engine.agents.demo import build_demo_world
     from engine.agents.phase3 import run_phase3_tick
     from engine.llm.budget import TokenBudget
-    from engine.llm.client import MockLLMClient, OpenAICompatibleClient
+    from engine.llm.client import MockLLMClient
     from engine.llm.config import LLMConfig, load_dotenv
     from engine.llm.logged import LoggedLLMClient
 
@@ -242,8 +244,9 @@ def cmd_run3(args: argparse.Namespace) -> int:
     world, agents = build_demo_world(args.agents, content_path=args.content)
 
     if args.real_llm:
-        raw = OpenAICompatibleClient(LLMConfig.from_env())
-        model = LLMConfig.from_env().model
+        cfg = LLMConfig.from_env()
+        raw = _build_llm_client(cfg, bus)
+        model = cfg.model
     else:
         raw = MockLLMClient(reply="walk around the town")
         model = "mock"
@@ -268,12 +271,39 @@ def cmd_run3(args: argparse.Namespace) -> int:
     return 0
 
 
+
+
+def _build_llm_client(cfg, bus=None) -> Any:
+    """根据 config.protocol 选择 LLM 客户端并用 RateLimitedLLMClient 限流。
+
+    mock 客户端不受限流约束；若提供 bus，发出 llm.throttled 事件（可观测）。
+    """
+    from engine.llm.client import AnthropicCompatibleClient, OpenAICompatibleClient
+    from engine.llm.rate_limit import RateLimitedLLMClient
+    if cfg.protocol == "anthropic":
+        inner = AnthropicCompatibleClient(cfg)
+    else:
+        inner = OpenAICompatibleClient(cfg)
+    if cfg.rpm_limit <= 0:
+        return inner
+    on_wait = None
+    if bus is not None:
+        from engine.core.event import Event
+        from engine.core.event_types import EventType
+        def _on_wait(wait_seconds):
+            bus.emit(Event(
+                type=EventType.LLM_THROTTLED,
+                payload={"wait_seconds": wait_seconds, "rpm_limit": cfg.rpm_limit},
+            ))
+        on_wait = _on_wait
+    return RateLimitedLLMClient(inner, rpm_limit=cfg.rpm_limit, on_wait=on_wait)
+
 def resolve_serve_llm(mock: bool) -> tuple[Any, str]:
     """选择 serve 用的 LLM：--mock 返回轮换 Mock；否则返回真实 DeepSeek。
 
     真实模式下（load_dotenv 后）无 DEEPSEEK_API_KEY 则抛 RuntimeError，调用方负责退出。
     """
-    from engine.llm.client import OpenAICompatibleClient, RotatingMockLLMClient
+    from engine.llm.client import AnthropicCompatibleClient, OpenAICompatibleClient, RotatingMockLLMClient
     from engine.llm.config import LLMConfig
 
     if mock:
@@ -291,6 +321,8 @@ def resolve_serve_llm(mock: bool) -> tuple[Any, str]:
         ]
         return RotatingMockLLMClient(replies=replies), "mock"
     cfg = LLMConfig.from_env()
+    if cfg.protocol == "anthropic":
+        return AnthropicCompatibleClient(cfg), cfg.model
     if not cfg.api_key:
         raise RuntimeError(
             "DEEPSEEK_API_KEY not set (export it or add it to .env; "
@@ -345,6 +377,24 @@ def cmd_serve(args: argparse.Namespace) -> int:
     # 默认天气：NPC 环境感知需要（时间每 tick 自动注入感知；天气可由注入台/API 覆盖）。
     town.facts.setdefault("weather", "sunny")
     cmds = CommandHandler(town, bus)
+    # serve 路径：将真实 LLM 客户端用 RateLimitedLLMClient 包装（mock 不限流，日志层在最外，保证延迟诚实）。
+    if not args.mock:
+        from engine.llm.config import LLMConfig
+        from engine.llm.rate_limit import RateLimitedLLMClient
+        cfg = LLMConfig.from_env()
+        on_wait = None
+        def _make_on_wait(b):
+            from engine.core.event import Event
+            from engine.core.event_types import EventType
+            def _on_wait(wait_seconds):
+                b.emit(Event(
+                    type=EventType.LLM_THROTTLED,
+                    payload={"wait_seconds": wait_seconds, "rpm_limit": cfg.rpm_limit},
+                ))
+            return _on_wait
+        if cfg.rpm_limit > 0:
+            on_wait = _make_on_wait(bus)
+            raw = RateLimitedLLMClient(raw, rpm_limit=cfg.rpm_limit, on_wait=on_wait)
     llm = LoggedLLMClient(raw, bus, model=model)
 
     # 每角色独立记忆存储（修复问题 4）：启动时恢复 <agent_id>.json（存在才覆盖种子记忆）。

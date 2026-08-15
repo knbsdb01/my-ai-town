@@ -91,7 +91,7 @@ export function EditAgentDialog({ detail, onClose, onSaved }: EditAgentDialogPro
         if (e.target === e.currentTarget) onClose()
       }}
     >
-      <div className="edit-dialog" role="dialog" aria-label="编辑居民">
+      <div className="box edit-dialog" role="dialog" aria-label="编辑居民">
         <h2>编辑居民 · {detail.name}</h2>
         <form
           onSubmit={(e) => {
@@ -203,18 +203,18 @@ export function EditAgentDialog({ detail, onClose, onSaved }: EditAgentDialogPro
           <div className="edit-actions">
             <button
               type="button"
-              className="btn-ghost"
+              className="button"
               onClick={() => void handleReset()}
               disabled={saving}
             >
-              恢复默认
+              <span>恢复默认</span>
             </button>
             <span className="edit-actions-right">
-              <button type="button" className="btn-ghost" onClick={onClose} disabled={saving}>
-                取消
+              <button type="button" className="button" onClick={onClose} disabled={saving}>
+                <span>取消</span>
               </button>
-              <button type="submit" className="btn" disabled={saving}>
-                {saving ? '保存中…' : '保存'}
+              <button type="submit" className="button" disabled={saving}>
+                <span>{saving ? '保存中…' : '保存'}</span>
               </button>
             </span>
           </div>

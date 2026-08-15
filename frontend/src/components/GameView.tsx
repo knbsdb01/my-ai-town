@@ -75,7 +75,7 @@ export function GameView({ state, selected, chatTargetId, onSelect, onChatAgent 
     void fetchMap()
       .then((m) => {
         worldRef.current = { width: m.world.width, height: m.world.height }
-        void renderer.setMap(m)
+        renderer.setMap(m).catch((e: unknown) => console.warn('setMap(real) failed:', e))
         // F-12：出生点上报移到地图尺寸已知之后——非 20x20 地图若先按兜底中心 (10,10)
         // 出生可能越界被后端 in_bounds 拒绝。reportedSpawnRef 防 StrictMode 双挂载/竞态重复上报。
         if (!reportedSpawnRef.current) {
@@ -87,8 +87,9 @@ export function GameView({ state, selected, chatTargetId, onSelect, onChatAgent 
           }
         }
       })
-      .catch(() => {
-        void renderer.setMap(null)
+      .catch((e: unknown) => {
+        console.warn('fetchMap failed, 使用兜底空地图:', e)
+        renderer.setMap(null).catch((e2: unknown) => console.warn('setMap(null) failed:', e2))
       })
 
     const closeStream = streamEvents(

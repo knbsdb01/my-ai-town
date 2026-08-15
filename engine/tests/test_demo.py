@@ -19,9 +19,9 @@ def test_content_path_loads_agents_and_memories_from_json():
     data = _load_town()
     world, agents = build_demo_world(content_path=str(TOWN_JSON))
 
-    # world 尺寸来自 JSON
-    assert world.width == data["world"]["width"] == 20
-    assert world.height == data["world"]["height"] == 20
+    # world 尺寸来自 JSON（数据驱动，跟随 data/town.json 的 world 字段）
+    assert world.width == data["world"]["width"]
+    assert world.height == data["world"]["height"]
 
     # agent 数 / 名字 / 身份与 JSON 一致
     expected = data["agents"]
@@ -31,7 +31,7 @@ def test_content_path_loads_agents_and_memories_from_json():
     assert [a.identity for a in agents] == [e["identity"] for e in expected]
     assert [a.plan for a in agents] == [e["plan"] for e in expected]
 
-    # 坐标在 20x20 内且彼此不重叠
+    # 坐标在世界范围内且彼此不重叠
     positions = [(a.x, a.y) for a in agents]
     assert all(0 <= x < world.width and 0 <= y < world.height for x, y in positions)
     assert len(set(positions)) == len(positions)
@@ -76,11 +76,11 @@ def test_missing_content_path_falls_back_to_builtin():
     assert [a.agent_id for a in agents] == [p["id"] for p in PERSONAS]
 
 def test_town_json_has_five_agents_with_memories_and_valid_coords():
-    """data/town.json 结构完整性：5 个 agent、seed_memories 非空、坐标在 20x20 内且不重叠。"""
+    """data/town.json 结构完整性：5 个 agent、seed_memories 非空、坐标在世界范围内且不重叠。"""
     data = _load_town()
     agents = data["agents"]
     w, h = data["world"]["width"], data["world"]["height"]
-    assert (w, h) == (20, 20)
+    assert w > 0 and h > 0
 
     assert len(agents) == 5
     ids = [e["id"] for e in agents]
@@ -94,7 +94,7 @@ def test_town_json_has_five_agents_with_memories_and_valid_coords():
         for sm in sms:
             assert sm["description"].strip(), f"{e['id']} 存在空 description"
             assert isinstance(sm["importance"], (int, float))
-        # 坐标在 20x20 内
+        # 坐标在世界范围内
         assert 0 <= e["x"] < w and 0 <= e["y"] < h, f"{e['id']} 坐标越界"
     # 坐标彼此不重叠
     assert len(set(positions)) == len(positions), "agent 坐标重叠"

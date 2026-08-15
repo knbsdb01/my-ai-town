@@ -120,6 +120,87 @@ class OpenAICompatibleClient:
         raise NotImplementedError("embedding not available; use lexical relevance for Phase 1")
 
 
+
+class AnthropicCompatibleClient:
+    """Anthropic 协议聊天客户端（强制 x-api-key + anthropic-version 头）。"""
+
+    def __init__(self, config: LLMConfig):
+        self.config = config
+
+    def chat(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        max_tokens: int = 256,
+        temperature: float = 0.7,
+        **params: Any,
+    ) -> LLMResponse:
+        body: dict[str, Any] = {
+            "model": self.config.model,
+            "messages": messages,
+            "max_tokens": max_tokens,
+            "temperature": temperature,
+        }
+        body.update(params)
+
+        url = self.config.base_url.rstrip("/") + "/v1/chat/completions"
+        headers = {
+            "Content-Type": "application/json",
+            "x-api-key": self.config.api_key or "anything",
+            "anthropic-version": "2023-06-01",
+        }
+
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(body).encode("utf-8"),
+            headers=headers,
+            method="POST",
+        )
+        start = time.perf_counter()
+        with self._open_with_backoff(req) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+
+        latency = (time.perf_counter() - start) * 1000
+        usage = data.get("usage") or {}
+        content_parts = data.get("content") or []
+        content = ""
+        if content_parts and isinstance(content_parts, list):
+            for part in content_parts:
+                if isinstance(part, dict) and part.get("type") == "text":
+                    content = part.get("text", "")
+                    break
+        return LLMResponse(
+            content=content,
+            model=data.get("model", self.config.model),
+            prompt_tokens=usage.get("input_tokens", 0),
+            completion_tokens=usage.get("output_tokens", 0),
+            total_tokens=usage.get("input_tokens", 0) + usage.get("output_tokens", 0),
+            latency_ms=latency,
+            raw=data,
+        )
+
+    def _open_with_backoff(self, req: urllib.request.Request, max_retries: int = 3,
+                           base_delay: float = 0.5) -> Any:
+        """指数退避重试（与 OpenAICompatibleClient 相同语义：429/5xx/网络错误重试，4xx 立即失败）。"""
+        delay = base_delay
+        for attempt in range(max_retries + 1):
+            try:
+                return urllib.request.urlopen(req, timeout=120)
+            except urllib.error.HTTPError as e:
+                detail = e.read().decode("utf-8", "replace")
+                retryable = e.code in (429, 500, 502, 503, 504)
+                if not retryable or attempt >= max_retries:
+                    raise RuntimeError(f"LLM HTTP {e.code}: {detail}") from e
+            except (urllib.error.URLError, TimeoutError, OSError) as e:
+                if attempt >= max_retries:
+                    raise RuntimeError(f"LLM 网络错误（重试 {max_retries} 次后放弃）：{e}") from e
+            time.sleep(delay)
+            delay = min(delay * 2, 8.0)
+        raise RuntimeError("LLM 重试耗尽")
+
+    def embed(self, text: str) -> list[float]:
+        raise NotImplementedError("embedding not available; use lexical relevance for Phase 1")
+
 class MockLLMClient:
     """确定性 Mock 客户端（测试/离线用）：返回固定动作文本。"""
 

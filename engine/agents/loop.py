@@ -129,6 +129,12 @@ def _apply_decision(agent: Agent, obs: list[str], scored, decision: str, bus: Ev
 
 
 def agent_tick(agent: Agent, world: World, bus: EventBus, llm: Any, clock: Clock, k: int = 3, budget: TokenBudget | None = None) -> str:
+    agent.tick_regression()
+    # 六欲/马斯洛：tier 1-2 需求 critical → 情绪冲击（每游戏小时结算一次，与衰减同频）
+    from engine.agents.needs import critical_emotion_shocks
+    _hour_ticks = max(1, round(3600 / clock.tick_duration))
+    if clock.tick % _hour_ticks == 0:
+        agent.apply_shocks(critical_emotion_shocks(agent.needs), clock.tick, bus)
     obs, scored = _perceive_retrieve(agent, world, bus, clock, k)
     if agent.directive is not None:
         # 神视角直接注入动作（Q6.3 direct_agent）

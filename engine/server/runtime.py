@@ -8,6 +8,8 @@ import time
 from typing import Any
 
 from engine.agents.conversation import ConversationRegistry
+from engine.agents.emotions import emotion_label
+from engine.agents.lifecycle import settle_lifecycle_daily
 from engine.agents.phase3 import run_phase3_tick
 from engine.commands.commands import CommandHandler
 from engine.core.event import Event
@@ -152,9 +154,14 @@ class TownRuntime:
                 self._stop_event.wait(self.tick_interval)
                 continue
             try:
+                prev_game_day = self.clock.game_days
                 self.clock.advance()
                 # Phase 5：按 tick 节奏 emit system.trigger（外部 AI 介入），须在 run_phase3_tick 之前。
                 self.triggers.maybe_trigger(self.clock)
+                # 生命周期（生老病死）：跨日历日时做日结算（L0 确定性，零 LLM）。
+                if self.clock.game_days != prev_game_day:
+                    settle_lifecycle_daily(self.agents, self.bus, self.clock,
+                                           days_per_year=getattr(self.clock, "days_per_year", 36))
                 self.bus.emit(Event(
                     type=EventType.WORLD_TICK,
                     tick=self.clock.tick,
@@ -247,12 +254,27 @@ class TownRuntime:
                     "energy": a.needs.energy,
                     "satiety": a.needs.satiety,
                     "stress": a.needs.stress,
+                    # 六欲/马斯洛：全部需求值（含 social/esteem/meaning 扩展）
+                    "needs_all": a.needs.all_values(),
                     "sleeping": a.sleeping,
                     "eating": a.eating,
                     "eat_place": a.eat_place,
                     "profession": a.profession,
                     "workplace": a.workplace,
                     "interests": list(a.interests),
+                    # 情绪（L0 PAD 三维 + 七情标签，工程性投射）
+                    "emotions": {
+                        **a.emotions.to_dict(),
+                        "label": emotion_label(a.emotions.valence, a.emotions.arousal, a.emotions.dominance),
+                    },
+                    # 生命周期（生老病死：年龄/健康/生命阶段/存活）
+                    "body": {
+                        "age": round(a.body.age, 2),
+                        "health": round(a.body.health, 1),
+                        "life_stage": a.body.life_stage,
+                        "life_stage_cn": a.body.life_stage_cn,
+                        "alive": a.body.alive,
+                    },
                     "relations": {
                         other: {
                             "affinity": round(rel.affinity, 1),
@@ -303,6 +325,8 @@ class TownRuntime:
                 "energy": agent.needs.energy,
                 "satiety": agent.needs.satiety,
                 "stress": agent.needs.stress,
+                # 六欲/马斯洛：全部需求值（含 social/esteem/meaning 扩展）
+                "all": agent.needs.all_values(),
                 "max_energy": agent.max_energy,
                 "home": agent.home,
                 "sleeping": agent.sleeping,
@@ -312,6 +336,19 @@ class TownRuntime:
             "profession": agent.profession,
             "workplace": agent.workplace,
             "interests": list(agent.interests),
+            # 情绪（L0 PAD 三维 + 七情标签，工程性投射）
+            "emotions": {
+                **agent.emotions.to_dict(),
+                "label": emotion_label(agent.emotions.valence, agent.emotions.arousal, agent.emotions.dominance),
+            },
+            # 生命周期（生老病死：年龄/健康/生命阶段/存活）
+            "body": {
+                "age": round(agent.body.age, 2),
+                "health": round(agent.body.health, 1),
+                "life_stage": agent.body.life_stage,
+                "life_stage_cn": agent.body.life_stage_cn,
+                "alive": agent.body.alive,
+            },
             # 关系系统：other_id -> {name, affinity, exchanges, first_met_tick}
             # name 为对方居民名（玩家 id 原样展示）。
             "relations": {
@@ -590,7 +627,8 @@ class TownRuntime:
         游玩 agent 反馈：玩家话语还应写入 NPC 的持久记忆（addressed），
         否则「被玩家搭话」这件事在检索池里无痕迹，重启/反思后即丢失。
         """
-        from engine.agents.relations import bump_affinity
+        from engine.agents.emotions import EmotionShock, emotion_label
+        from engine.agents.relations import bump_affinity, contains_rude_word
         from engine.memory.memory import Memory
 
         lang = _detect_language(text)
@@ -628,6 +666,15 @@ class TownRuntime:
                 # 关系系统：NPC 对玩家的单向好感随定向聊天缓慢上升（+1/次）；
                 # 广播式发言不产生关系（那只是公开喊话）。
                 bump_affinity(agent, source_id, +1.0, self.clock.tick, exchange=True)
+                # 情绪冲击：玩家辱骂 → valence 急剧下降、arousal 飙升（L0 确定性）。
+                # 与 interaction.py 的 agent-to-agent 辱骂冲击同规则，补齐玩家→NPC 路径。
+                if text and contains_rude_word(text):
+                    bump_affinity(agent, source_id, -8.0, self.clock.tick)
+                    agent.apply_shocks([EmotionShock(
+                        delta_v=-0.5, delta_a=0.5, delta_d=0.0,
+                        label=emotion_label(-0.5, 0.5, 0.0),
+                        source=f"insult-by-{source_id}",
+                    )], self.clock.tick, self.bus)
 
         speak_type = EventType.PLAYER_SPEAK if kind == "player" else EventType.AI_SPEAK
         self.bus.emit(Event(

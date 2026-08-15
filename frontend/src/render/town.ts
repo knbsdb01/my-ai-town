@@ -99,6 +99,9 @@ export class TownRenderer {
   private app: Application | null = null
   private ready = false
   private disposed = false
+  // app.init 完成前到达的 setMap 在此停放：Pixi Application 初始化前的素材加载
+  // 续体在 headless 环境下可能永久挂起，导致真实地图始终不落地（round15 修复续）
+  private readyResolvers: Array<() => void> = []
   private host: HTMLElement
   private opts: TownRendererOptions
 
@@ -219,15 +222,51 @@ export class TownRenderer {
     app.renderer.on('resize', this.layout)
     app.ticker.add(this.tick)
     this.layout()
+    // 放行 app.init 前到达的 setMap（此时渲染管线已就绪，素材可以正常加载）
+    for (const resolve of this.readyResolvers.splice(0)) resolve()
   }
 
   private mapSeq = 0
+  // 最近一次真实地图调用的 seq（>0 表示真实地图已入场或在途）；
+  // mount() 在 app.init 异步完成后调用的兜底 setMap(null) 不得覆盖真实地图。
+  private realMapSeq = 0
 
   async setMap(map: MapContent | null): Promise<void> {
-    // 竞态守卫（游玩 agent 反馈）：mount 的 fallback 与 fetchMap 的真实地图可能并发，
-    // 旧调用完成时不得覆盖新结果（否则 ground 出现双份 canvas 冗余绘制）。
+    // 竞态守卫（游玩 agent 反馈 + round15 修复）：绘制分「等待阶段」与「提交阶段」，
+    // 一切突变（清旧节点 / 写 worldW / worldH / addChild）都挪到 seq 守卫通过后的
+    // 提交段同步完成——旧实现先 eager 写 worldW 再 await，后到的兜底调用会盖掉
+    // 已在途/已应用的真实地图；另外真实地图始终压过兜底空图。
+    // 真实地图已就位或在途时，兜底空图直接放弃——且必须在不翻动 mapSeq 的前提下
+    // 放弃（seq 作废会连带杀死停放着等待的就绪态真实调用）。
+    if (map === null && this.realMapSeq > 0) return
     const seq = ++this.mapSeq
+    if (map !== null) {
+      this.realMapSeq = Math.max(this.realMapSeq, seq)
+    }
     const content = map ?? FALLBACK_MAP
+    const w = content.world.width
+    const h = content.world.height
+
+    // app.init 未完成时先停放：此时创建的素材加载续体可能不兑现（见 readyResolvers 注释）
+    if (!this.ready) {
+      await new Promise<void>((resolve) => {
+        this.readyResolvers.push(resolve)
+      })
+      if (this.disposed || seq !== this.mapSeq) return
+    }
+
+    // 等待阶段（无副作用）：异步加载 LPC tile 素材（失败则回退纯色草地）
+    let tileSets: Record<string, Texture> | undefined
+    try {
+      tileSets = await loadTileSets()
+    } catch {
+      tileSets = undefined
+    }
+    if (this.disposed || seq !== this.mapSeq) return  // 已销毁或已有更新的 setMap，放弃
+    const drawn = await drawMap(content, w, h, tileSets)
+    if (this.disposed || seq !== this.mapSeq) return
+
+    // 提交阶段（全部同步，不可被打断）
     for (const c of this.ground.children.slice()) {
       this.ground.removeChild(c)
       c.destroy({ children: true })
@@ -242,23 +281,14 @@ export class TownRenderer {
       s.destroy()
     }
     this.glowSprites = []
-    for (const w of this.windowGlows) {
-      this.glowLayer.removeChild(w)
-      w.destroy()
+    for (const wgi of this.windowGlows) {
+      this.glowLayer.removeChild(wgi)
+      wgi.destroy()
     }
     this.windowGlows = []
 
-    this.worldW = content.world.width
-    this.worldH = content.world.height
-    // 异步加载 LPC tile 素材（失败则回退纯色草地：drawMap 的 tileSets 为 undefined）
-    let tileSets: Record<string, Texture> | undefined
-    try {
-      tileSets = await loadTileSets()
-    } catch {
-      tileSets = undefined
-    }
-    if (seq !== this.mapSeq) return  // 已有更新的 setMap，放弃本次结果
-    const drawn = await drawMap(content, this.worldW, this.worldH, tileSets)
+    this.worldW = w
+    this.worldH = h
     this.ground.addChild(drawn.ground)
     const items: StaticItem[] = drawn.items
     for (const it of items) {

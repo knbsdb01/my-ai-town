@@ -17,13 +17,17 @@ class Clock:
     - seek(tick=... / game_seconds=...): 跳转
     """
 
-    def __init__(self, tick_duration: float = 1.0, speed: float = 1.0):
+    def __init__(self, tick_duration: float = 1.0, speed: float = 1.0, days_per_year: int = 36):
         if tick_duration <= 0:
             raise ValueError("tick_duration must be > 0")
         if speed <= 0:
             raise ValueError("speed must be > 0")
+        if days_per_year <= 0:
+            raise ValueError("days_per_year must be > 0")
         self.tick_duration = tick_duration  # 每 tick 推进的游戏秒数
         self.speed = speed  # 墙钟倍速（实时模式 pacing 用）
+        # 日历层（society-evolution §3.1）：生命周期/经济按日历日推进；tick/game_seconds 仍是数值权威（Q26 不变）。
+        self.days_per_year = days_per_year  # 一游戏年多少日历日（默认 36 = 12 月 × 3 日）
         self._tick = 0
         self._game_seconds = 0.0
         self._paused = False
@@ -43,6 +47,38 @@ class Clock:
     @property
     def ts_game(self) -> str:
         return self.format_ts_game(self._game_seconds)
+
+    # -- 日历层（由 game_seconds 换算，纯展示/生命周期用；数值权威仍是 game_seconds） --
+    @property
+    def game_days(self) -> int:
+        """已过的完整日历日数（从 0 起）。"""
+        return int(self._game_seconds // SECONDS_PER_DAY)
+
+    @property
+    def year(self) -> int:
+        """日历年（从 1 起）。"""
+        return self.game_days // self.days_per_year + 1
+
+    @property
+    def day_of_year(self) -> int:
+        """年内第几天（从 1 起）。"""
+        return self.game_days % self.days_per_year + 1
+
+    @property
+    def month(self) -> int:
+        """日历月（从 1 起；days_per_year=36 时每月 3 日）。"""
+        days_per_month = max(1, self.days_per_year // 12)
+        return (self.day_of_year - 1) // days_per_month + 1
+
+    @property
+    def season(self) -> str:
+        """季节（春/夏/秋/冬，按 month 每 3 月一季）。"""
+        return ["春", "春", "春", "夏", "夏", "夏", "秋", "秋", "秋", "冬", "冬", "冬"][min(11, self.month - 1)]
+
+    @property
+    def date_str(self) -> str:
+        """日历日期串（展示用）：Year 1-春-Month 1-Day 1。"""
+        return f"Year {self.year}-{self.season}-M{self.month}-D{self.day_of_year}"
 
     # -- 推进 --
     def advance(self) -> None:

@@ -8,6 +8,23 @@ export interface ClockState {
   ts_game: string
 }
 
+/** 生命周期状态（生老病死：年龄/健康/生命阶段/存活） */
+export interface BodyState {
+  age: number
+  health: number
+  life_stage: string
+  life_stage_cn: string
+  alive: boolean
+}
+
+/** 情绪状态（L0 PAD 三维 + 七情标签，工程性投射） */
+export interface EmotionState {
+  valence: number
+  arousal: number
+  dominance: number
+  label: string
+}
+
 export interface AgentState {
   id: string
   name: string
@@ -17,6 +34,20 @@ export interface AgentState {
   identity: string
   language: string
   memory_count: number
+  /** 情绪（/state 摘要暴露） */
+  emotions?: EmotionState
+  /** 生命周期（/state 摘要暴露） */
+  body?: BodyState
+  /** /state 摘要直接给出的需求/状态字段（居民列表状态徽标 + 需求迷你条用） */
+  energy?: number
+  satiety?: number
+  stress?: number
+  sleeping?: boolean
+  eating?: boolean
+  eat_place?: string
+  profession?: string
+  workplace?: string
+  interests?: string[]
 }
 
 export interface PlayerState {
@@ -218,6 +249,8 @@ export interface MemoryEntry {
 }
 
 export interface AgentNeeds {
+  /** 六欲/马斯洛：全部需求值（含 social/esteem/meaning 扩展） */
+  all?: Record<string, number>
   energy: number
   satiety: number
   stress: number
@@ -248,6 +281,10 @@ export interface AgentDetail {
   profession: string
   workplace: string
   interests: string[]
+  /** 情绪（/agent/<id> 详情暴露） */
+  emotions?: EmotionState
+  /** 生命周期（/agent/<id> 详情暴露） */
+  body?: BodyState
   relations: Record<string, RelationState>
   memories: MemoryEntry[]
   conversation_messages?: ConversationMessage[]

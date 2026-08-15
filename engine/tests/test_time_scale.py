@@ -168,7 +168,14 @@ def test_night_rhythm_wakes_at_6(tmp_path):
 # ---------- 5. CLI --tick-duration 接线 ----------
 
 def test_cli_tick_duration_plumbing(tmp_path):
-    python = ROOT / ".venv" / "Scripts" / "python.exe"
+    # 跨平台解析项目 venv 解释器：Windows 在 Scripts/，POSIX 在 bin/；
+    # 项目 venv 不存在时回退到当前 pytest 解释器（sys.executable）。
+    import sys
+    candidates = [
+        ROOT / ".venv" / "Scripts" / "python.exe",  # Windows
+        ROOT / ".venv" / "bin" / "python",          # POSIX
+    ]
+    python = next((p for p in candidates if p.exists()), Path(sys.executable))
     events = tmp_path / "e.jsonl"
     proc = subprocess.run(
         [str(python), "-m", "engine.cli.main", "simulate",
