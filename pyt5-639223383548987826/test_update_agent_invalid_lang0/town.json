@@ -1,0 +1,38 @@
+{
+  "world": {
+    "width": 20,
+    "height": 20
+  },
+  "agents": [
+    {
+      "id": "lucky",
+      "name": "拉奇",
+      "identity": "总是快乐又好奇，热爱奶酪和太空旅行",
+      "language": "zh",
+      "plan": "hear all the gossip",
+      "x": 2,
+      "y": 2,
+      "seed_memories": [
+        {
+          "description": "拉奇刚从一趟前往奶酪星球的太空冒险中归来。",
+          "importance": 7
+        }
+      ]
+    },
+    {
+      "id": "bob",
+      "name": "鲍勃",
+      "identity": "脾气暴躁，热爱树木和园艺",
+      "language": "zh",
+      "plan": "avoid people",
+      "x": 5,
+      "y": 6,
+      "seed_memories": [
+        {
+          "description": "鲍勃暗自遗憾自己从没上过大学。",
+          "importance": 8
+        }
+      ]
+    }
+  ]
+}

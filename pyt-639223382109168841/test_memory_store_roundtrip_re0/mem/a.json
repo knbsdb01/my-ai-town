@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "agent_id": "a",
+  "saved_tick": 9,
+  "name": "a",
+  "recent_speech": [],
+  "daily_goals": [],
+  "needs": {
+    "energy": 50.0,
+    "satiety": 50.0,
+    "stress": 50.0,
+    "max_energy": 100.0
+  },
+  "sleeping": false,
+  "sleep_start_tick": 0,
+  "memories": [],
+  "conversations": [],
+  "relations": {
+    "b": {
+      "affinity": 13.5,
+      "exchanges": 2,
+      "first_met_tick": 7,
+      "last_tick": 8
+    }
+  }
+}

@@ -1,0 +1,5 @@
+{"type":"world.tick","payload":{},"schema_version":1,"seq":0,"ts_wall":"2026-08-14T13:03:43.227Z","tick":1,"game_seconds":1.0,"ts_game":"","agent_id":null,"conversation_id":null,"correlation_id":null,"severity":"info"}
+{"type":"world.tick","payload":{},"schema_version":1,"seq":1,"ts_wall":"2026-08-14T13:03:43.228Z","tick":2,"game_seconds":2.0,"ts_game":"","agent_id":null,"conversation_id":null,"correlation_id":null,"severity":"info"}
+{"type":"world.tick","payload":{},"schema_version":1,"seq":2,"ts_wall":"2026-08-14T13:03:43.228Z","tick":3,"game_seconds":3.0,"ts_game":"","agent_id":null,"conversation_id":null,"correlation_id":null,"severity":"info"}
+{"type":"world.tick","payload":{},"schema_version":1,"seq":3,"ts_wall":"2026-08-14T13:03:43.228Z","tick":4,"game_seconds":4.0,"ts_game":"","agent_id":null,"conversation_id":null,"correlation_id":null,"severity":"info"}
+{"type":"world.tick","payload":{},"schema_version":1,"seq":4,"ts_wall":"2026-08-14T13:03:43.228Z","tick":5,"game_seconds":5.0,"ts_game":"","agent_id":null,"conversation_id":null,"correlation_id":null,"severity":"info"}

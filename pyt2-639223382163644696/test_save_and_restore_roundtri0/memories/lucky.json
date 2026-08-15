@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "agent_id": "lucky",
+  "saved_tick": 10,
+  "name": "拉奇",
+  "recent_speech": [
+    "你好",
+    "再见"
+  ],
+  "daily_goals": [
+    "吃早饭"
+  ],
+  "needs": {
+    "energy": 44.0,
+    "satiety": 66.0,
+    "stress": 33.0,
+    "max_energy": 100.0
+  },
+  "sleeping": true,
+  "sleep_start_tick": 9,
+  "memories": [
+    {
+      "id": "m0",
+      "description": "拉奇喜欢奶酪。",
+      "created_tick": 1,
+      "last_access_tick": 1,
+      "importance": 7.0,
+      "memory_type": "observation",
+      "metadata": {}
+    },
+    {
+      "id": "m1",
+      "description": "拉奇去过太空。",
+      "created_tick": 2,
+      "last_access_tick": 2,
+      "importance": 6.0,
+      "memory_type": "observation",
+      "metadata": {}
+    }
+  ],
+  "conversations": [
+    {
+      "tick": 3,
+      "kind": "spoke",
+      "with": "bob",
+      "text": "hi"
+    }
+  ],
+  "relations": {}
+}

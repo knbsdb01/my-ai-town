@@ -1,0 +1,22 @@
+{
+  "world": {
+    "width": 20,
+    "height": 20
+  },
+  "agents": [
+    {
+      "id": "stella",
+      "name": "斯特拉",
+      "identity": "i",
+      "language": "zh",
+      "plan": "p",
+      "x": 2,
+      "y": 2,
+      "max_energy": 95.0,
+      "home": "home_03",
+      "profession": "流浪诗人",
+      "workplace": "",
+      "interests": []
+    }
+  ]
+}

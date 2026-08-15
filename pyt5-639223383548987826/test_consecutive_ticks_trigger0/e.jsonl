@@ -1,0 +1,2 @@
+{"type":"system.trigger","payload":{"tick":10,"kind":"external_ai"},"schema_version":1,"seq":0,"ts_wall":"2026-08-14T13:06:22.358Z","tick":10,"game_seconds":10.0,"ts_game":"Day 1 00:00:10","agent_id":null,"conversation_id":null,"correlation_id":null,"severity":"info"}
+{"type":"system.trigger","payload":{"tick":20,"kind":"external_ai"},"schema_version":1,"seq":1,"ts_wall":"2026-08-14T13:06:22.358Z","tick":20,"game_seconds":20.0,"ts_game":"Day 1 00:00:20","agent_id":null,"conversation_id":null,"correlation_id":null,"severity":"info"}

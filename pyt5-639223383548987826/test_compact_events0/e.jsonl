@@ -1,0 +1,2 @@
+{"type":"world.tick","payload":{},"schema_version":1,"seq":3,"ts_wall":"2026-08-14T13:06:22.267Z","tick":3,"game_seconds":0.0,"ts_game":"","agent_id":null,"conversation_id":null,"correlation_id":null,"severity":"info"}
+{"type":"world.tick","payload":{},"schema_version":1,"seq":4,"ts_wall":"2026-08-14T13:06:22.267Z","tick":4,"game_seconds":0.0,"ts_game":"","agent_id":null,"conversation_id":null,"correlation_id":null,"severity":"info"}

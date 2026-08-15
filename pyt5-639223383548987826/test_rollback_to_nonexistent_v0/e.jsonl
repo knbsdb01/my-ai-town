@@ -1,0 +1,1 @@
+{"type":"optimizer.apply","payload":{"version":1,"params":{"x":1},"reason":""},"schema_version":1,"seq":0,"ts_wall":"2026-08-14T13:06:01.318Z","tick":0,"game_seconds":0.0,"ts_game":"","agent_id":null,"conversation_id":null,"correlation_id":null,"severity":"info"}
