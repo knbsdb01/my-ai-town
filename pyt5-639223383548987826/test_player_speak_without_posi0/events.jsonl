@@ -1,1 +1,0 @@
-{"type":"player.speak","payload":{"source_id":"p1","text":"where am I?","target_id":null},"schema_version":1,"seq":0,"ts_wall":"2026-08-14T13:06:09.633Z","tick":0,"game_seconds":0.0,"ts_game":"Day 1 00:00:00","agent_id":null,"conversation_id":null,"correlation_id":null,"severity":"info"}

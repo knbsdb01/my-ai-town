@@ -12,3 +12,16 @@ dist/
 build/
 .coverage
 htmlcov/
+
+# 测试/调试临时产物（曾误提交，已清理出跟踪）
+pyt*/
+pyttmp*/
+.basetmp*/
+.tmp-*/
+d[0-9]*/
+.reasonix/
+.uitest-out/
+scratch-repro.jsonl
+pytest-out.txt
+pytest_report.txt
+

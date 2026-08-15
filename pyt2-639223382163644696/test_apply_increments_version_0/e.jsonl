@@ -1,1 +1,0 @@
-{"type":"optimizer.apply","payload":{"version":1,"params":{"temperature":0.5},"reason":"cool down"},"schema_version":1,"seq":0,"ts_wall":"2026-08-14T13:03:42.857Z","tick":0,"game_seconds":0.0,"ts_game":"","agent_id":null,"conversation_id":null,"correlation_id":null,"severity":"info"}

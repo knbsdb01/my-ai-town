@@ -1,1 +1,0 @@
-{"type":"agent.plan","payload":{"goals":["have breakfast","chat"],"day":"1"},"schema_version":1,"seq":0,"ts_wall":"2026-08-14T13:03:42.957Z","tick":1,"game_seconds":1.0,"ts_game":"Day 1 00:00:01","agent_id":"x","conversation_id":null,"correlation_id":null,"severity":"info"}

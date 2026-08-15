@@ -1,1 +1,0 @@
-{"type":"system.trigger","payload":{"tick":200,"kind":"external_ai"},"schema_version":1,"seq":0,"ts_wall":"2026-08-14T13:06:22.325Z","tick":200,"game_seconds":200.0,"ts_game":"Day 1 00:03:20","agent_id":null,"conversation_id":null,"correlation_id":null,"severity":"info"}
